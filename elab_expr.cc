@@ -3825,6 +3825,8 @@ bool calculate_part(const LineInfo*li, Design*des, NetScope*scope,
       return true;
 }
 
+static NetExpr* add_offset_exprs(NetExpr*a, NetExpr*b);
+
 /*
  * Test if the tail name (method_name argument) is a member name and
  * the net is a struct. If that turns out to be the case, and the
@@ -3835,9 +3837,11 @@ static NetExpr* check_for_struct_members(const LineInfo*li,
 					 Design*des, NetScope*scope,
 					 NetNet*net,
 					 const list<index_component_t>&base_index,
-					 pform_name_t member_path)
+					 pform_name_t member_path,
+					 const netstruct_t*struct_type = nullptr,
+					 NetExpr::Ptr param = nullptr)
 {
-      const netstruct_t*struct_type = net->struct_type();
+      if (net) struct_type = net->struct_type();
       ivl_assert(*li, struct_type);
 
       if (! struct_type->packed()) {
@@ -3847,7 +3851,7 @@ static NetExpr* check_for_struct_members(const LineInfo*li,
 	    des->errors += 1;
 	    return nullptr;
       }
-      const unsigned unpacked_dimensions = net->unpacked_dimensions();
+      const unsigned unpacked_dimensions = net ? net->unpacked_dimensions() : 0;
 
       if (base_index.size() < unpacked_dimensions) {
             cerr << li->get_fileline() << ": error: Array "
@@ -3897,9 +3901,9 @@ static NetExpr* check_for_struct_members(const LineInfo*li,
 
 	    if (member == 0) {
 		  cerr << li->get_fileline() << ": error: Member " << member_name
-		       << " is not a member of struct type of "
-		       << net->name()
-		       << "." << completed_path << endl;
+		       << " is not a member of struct type";
+		  if (net) cerr << " of " << net->name() << "." << completed_path;
+		  cerr << endl;
 		  des->errors += 1;
 		  return nullptr;
 	    }
@@ -4151,6 +4155,21 @@ static NetExpr* check_for_struct_members(const LineInfo*li,
 	    member_path.pop_front();
 
       } while (!member_path.empty() && struct_type != 0);
+
+        // A parameter expression already includes any array indices.
+      if (param) {
+	    NetExpr*base = make_const_val(off);
+	      // Combine a variable element index and the field offset
+	      // into a single select on the flattened constant.
+	    if (auto elem = dynamic_cast<NetESelect*>(param.get())) {
+		  base = add_offset_exprs(elem->select()->dup_expr(), base);
+		  param.reset(elem->sub_expr()->dup_expr());
+	    }
+	    auto sel = new NetESelect(param.release(), base, use_width, member_type);
+	    sel->set_line(*li);
+	    return sel;
+      }
+
       // Convert the leading unpacked-array indices into one canonical
       // array-element index.
       NetExpr*canon_index = 0;
@@ -7994,7 +8013,7 @@ unsigned PEIdent::test_width(Design*des, NetScope*scope, width_mode_t&mode)
       // stored value is the whole (flattened) array, but an element select
       // has the width and signedness of a single element, which are computed
       // from the resolved element type below.
-      if (sr.par_val != 0) {
+      if (sr.par_val != 0 && sr.path_tail.empty()) {
 	    bool unpacked_elem_sel = use_sel != index_component_t::SEL_NONE
 		  && dynamic_cast<const netsarray_t*>(sr.type)
 		  && !dynamic_cast<const netparray_t*>(sr.type);
@@ -8608,7 +8627,16 @@ NetExpr* PEIdent::elaborate_expr_(Design*des, NetScope*scope,
 		 << endl;
       }
 
-      if (path_.size() > 1) {
+	// Find the net/parameter/event object that this name refers
+	// to. The path_ may be a scoped path, and may include method
+	// or member name parts. For example, main.a.b.c may refer to
+	// a net called "b" in the scope "main.a" and with a member
+	// named "c". symbol_search() handles this for us.
+      symbol_search_results sr;
+      symbol_search(this, des, scope, path_, lexical_pos(), &sr);
+
+	// A member of a local parameter is not a hierarchical reference.
+      if (path_.size() > 1 && !(sr.par_val && sr.path_head.size() == 1)) {
             if (NEED_CONST & flags) {
                   cerr << get_fileline() << ": error: A hierarchical reference"
                           " (`" << path_ << "') is not allowed in a constant"
@@ -8626,14 +8654,6 @@ NetExpr* PEIdent::elaborate_expr_(Design*des, NetScope*scope,
             scope->is_const_func(false);
       }
 
-	// Find the net/parameter/event object that this name refers
-	// to. The path_ may be a scoped path, and may include method
-	// or member name parts. For example, main.a.b.c may refer to
-	// a net called "b" in the scope "main.a" and with a member
-	// named "c". symbol_search() handles this for us.
-      symbol_search_results sr;
-      symbol_search(this, des, scope, path_, lexical_pos(), &sr);
-
       if (!sr.require_non_type(this, des, "in an expression"))
 	    return 0;
 
@@ -8642,10 +8662,37 @@ NetExpr* PEIdent::elaborate_expr_(Design*des, NetScope*scope,
       if (sr.par_val != 0) {
 
 	    if (!sr.path_tail.empty()) {
+		  ivl_type_t type = sr.type;
+		  size_t dims = 0;
+		  while (auto arr = dynamic_cast<const netparray_t*>(type)) {
+			dims += arr->static_dimensions().size();
+			type = arr->element_type();
+		  }
+		  auto st = dynamic_cast<const netstruct_t*>(type);
+		  const auto&indices = sr.path_head.back().index;
+		  unsigned depth = 0;
+		  if (st && st->packed() && indices.size() == dims &&
+		      resolve_type_(des, sr, depth) &&
+		      all_of(indices.begin(), indices.end(), [](const index_component_t&idx) {
+			    return idx.sel == index_component_t::SEL_BIT;
+		      })) {
+			  // Resolve the parameter by its own name, not the
+			  // final member name, before selecting the field.
+			PEIdent head(sr.path_head, lexical_pos());
+			head.set_line(*this);
+			NetExpr::Ptr value(head.elaborate_expr_param_or_specparam_(
+			      des, scope, sr.par_val, sr.scope, sr.type,
+			      st->packed_width(), flags));
+			if (!value) return nullptr;
+			return check_for_struct_members(this, des, scope, nullptr,
+			                                {}, sr.path_tail, st, std::move(value));
+		  }
+
 		  cerr << get_fileline() << ": error: Parameter name "
 		       << sr.path_head << " can't have member names ("
 		       << sr.path_tail << ")." << endl;
 		  des->errors += 1;
+		  return nullptr;
 	    }
 
 	    return elaborate_expr_param_or_specparam_(des, scope, sr.par_val,

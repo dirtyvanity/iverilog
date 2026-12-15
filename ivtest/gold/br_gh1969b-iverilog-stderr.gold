@@ -1,0 +1,2 @@
+ivltests/br_gh1969b.v:6: error: Parameter name P can't have member names (hdr.missing).
+1 error(s) during elaboration.

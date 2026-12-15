@@ -204,6 +204,8 @@ br_gh1922			vvp_tests/br_gh1922.json
 br_gh1922b			vvp_tests/br_gh1922b.json
 br_gh1981			vvp_tests/br_gh1981.json
 br_gh1981b			vvp_tests/br_gh1981b.json
+br_gh1969			vvp_tests/br_gh1969.json
+br_gh1969b			vvp_tests/br_gh1969b.json
 br_gh1983			vvp_tests/br_gh1983.json
 br_gh1983b			vvp_tests/br_gh1983b.json
 br_gh1993			vvp_tests/br_gh1993.json
