@@ -1533,6 +1533,7 @@ Module::port_t *module_declare_interface_port(const YYLTYPE&loc, char *type,
 %type <letter> compressed_operator
 
 %type <type_restrict> forward_type forward_type_without_enum
+%type <data_type> class_function_return_type
 %type <type_id_range> data_type_or_implicit_plus_id
 %type <type_id_range> data_type_or_implicit_plus_id_dim
 %type <type_id_range> data_type_or_implicit_or_void_plus_id
@@ -3628,6 +3629,16 @@ data_type_or_parameter_id_dim
       }
   ;
 
+  // Keep C::name together until lookahead distinguishes a return type
+  // (C::word_t f) from a method with an implicit return type (C::f).
+class_function_return_type
+  : IDENTIFIER K_SCOPE_RES IDENTIFIER dimensions_opt
+      { auto scope = pform_new_type_identifier(@1, nullptr, $1);
+	auto tmp = pform_new_scoped_type_identifier(@3, scope, $3);
+	$$ = pform_make_parray_type(@4, tmp, $4);
+      }
+  ;
+
   // Function name in a function_declaration. Besides the plain form this also
   // accepts class_scope::name for the out-of-block definition of an extern
   // class method (IEEE1800-2017 8.24).
@@ -3638,6 +3649,10 @@ method_data_type_or_implicit_or_void_plus_id
   | IDENTIFIER K_SCOPE_RES IDENTIFIER
       { set_type_id_range($$, nullptr, $3, @3, nullptr);
 	$$.scope_id = $1;
+      }
+  | class_function_return_type IDENTIFIER K_SCOPE_RES IDENTIFIER
+      { set_type_id_range($$, $1, $4, @4, nullptr);
+	$$.scope_id = $2;
       }
   | IDENTIFIER dimensions_opt IDENTIFIER K_SCOPE_RES IDENTIFIER
       { auto tmp = pform_new_type_identifier(@1, nullptr, $1);
@@ -3684,6 +3699,9 @@ method_task_id
 data_type_or_implicit_or_void_plus_id
   : data_type_or_implicit_plus_id
       { $$ = $1;
+      }
+  | class_function_return_type IDENTIFIER
+      { set_type_id_range($$, $1, $2, @2, nullptr);
       }
   | K_void IDENTIFIER
       { void_type_t*tmp = new void_type_t;
