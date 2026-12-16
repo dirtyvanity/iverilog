@@ -4021,6 +4021,127 @@ bool calculate_part(const LineInfo*li, Design*des, NetScope*scope,
 static NetExpr* add_offset_exprs(NetExpr*a, NetExpr*b);
 
 /*
+ * Select bits of a vector or enum member of a packed struct. The member
+ * starts use_width bits wide at off, and dims are its packed dimensions;
+ * comp.index are the constant indices. On return off and use_width give
+ * the selected bits that are inside the member, and pad_hi and pad_lo the
+ * number of 'bx bits for the part of the select outside it. x_width is
+ * set instead when the whole select is outside the member. Returns false
+ * after a counted error.
+ */
+static bool select_member_bits(const LineInfo*li, Design*des, NetScope*scope,
+			       const netranges_t&dims,
+			       const name_component_t&comp, const char*what,
+			       unsigned long&off, unsigned long&use_width,
+			       unsigned long&pad_hi, unsigned long&pad_lo,
+			       unsigned long&x_width)
+{
+      if (comp.index.size() > dims.size()) {
+	    cerr << li->get_fileline() << ": error: "
+		 << "Too many index expressions for " << what << "." << endl;
+	    des->errors += 1;
+	    return false;
+      }
+
+	// Evaluate all but the last index expression, into prefix_indices.
+      list<long>prefix_indices;
+      if (! evaluate_index_prefix(des, scope, prefix_indices, comp.index))
+	    return false;
+
+      const index_component_t&tail = comp.index.back();
+      long tail_off = 0;
+      unsigned long tail_wid = 0;
+      if (! calculate_part(li, des, scope, tail, tail_off, tail_wid))
+	    return false;
+
+	// The index range that the final select covers, in the numbering
+	// of the last indexed dimension. For a part select calculate_part
+	// returns the lsb, so the range depends on the order of the msb
+	// and lsb.
+      long sel_lo = tail_off;
+      long sel_hi = tail_off + (long)tail_wid - 1;
+      if (tail.sel == index_component_t::SEL_PART) {
+	    NetExpr*texpr = elab_and_eval(des, scope, tail.msb, -1, true);
+	    long msb;
+	    bool ok = texpr && eval_as_long(msb, texpr);
+	    ivl_assert(*li, ok);
+	    delete texpr;
+	    sel_lo = min(msb, tail_off);
+	    sel_hi = max(msb, tail_off);
+      }
+
+	// A prefix index outside its dimension selects nothing in the
+	// member.
+      bool prefix_in_range = true;
+      netranges_t::const_iterator pdim = dims.begin();
+      for (long idx : prefix_indices) {
+	    if (idx < min(pdim->get_msb(), pdim->get_lsb()) ||
+		idx > max(pdim->get_msb(), pdim->get_lsb()))
+		  prefix_in_range = false;
+	    ++pdim;
+      }
+
+	// Use prefix_to_slice to get the offset of the slice addressed by
+	// the prefix indices, using the lsb of the last indexed dimension,
+	// which is always in range. The lwid coming out of prefix_to_slice
+	// is the width of one element of the last indexed dimension.
+      const netrange_t&tail_dim = dims[prefix_indices.size()];
+      long loff;
+      unsigned long lwid;
+      bool rc = prefix_to_slice(dims, prefix_indices, tail_dim.get_lsb(),
+				loff, lwid);
+      ivl_assert(*li, rc);
+
+	// The canonical position of the lowest selected element within the
+	// slice. For an ascending range the highest index is the least
+	// significant.
+      long tail_pos = tail_dim.get_msb() >= tail_dim.get_lsb()
+	    ? sel_lo - tail_dim.get_lsb()
+	    : tail_dim.get_lsb() - sel_hi;
+      long tail_cnt = sel_hi - sel_lo + 1;
+      long dim_wid = tail_dim.width();
+
+      if (debug_elaborate) {
+	    cerr << li->get_fileline() << ": select_member_bits: "
+		 << "loff=" << loff << " lwid=" << lwid
+		 << " tail_pos=" << tail_pos << " tail_cnt=" << tail_cnt
+		 << " off=" << off << " use_width=" << use_width << endl;
+      }
+
+      if (!prefix_in_range || tail_pos + tail_cnt <= 0 || tail_pos >= dim_wid) {
+	    if (warn_ob_select) {
+		  cerr << li->get_fileline() << ": warning: "
+		       << "Select of member " << comp.name
+		       << " is out of range, returning 'bx." << endl;
+	    }
+	    x_width = lwid * tail_cnt;
+	    return true;
+      }
+
+      if (tail_pos < 0 || tail_pos + tail_cnt > dim_wid) {
+	      // Part of the select is outside the member. Select only the
+	      // bits inside it and pad with 'bx, so the result never holds
+	      // the bits of a neighboring member.
+	    if (warn_ob_select) {
+		  cerr << li->get_fileline() << ": warning: "
+		       << "Select of member " << comp.name
+		       << " is partially out of range, returning 'bx"
+		       << " for the bits out of range." << endl;
+	    }
+	    long in_lo = max(tail_pos, 0L);
+	    long in_hi = min(tail_pos + tail_cnt, dim_wid);
+	    pad_lo = (in_lo - tail_pos) * lwid;
+	    pad_hi = (tail_pos + tail_cnt - in_hi) * lwid;
+	    off += loff + in_lo * (long)lwid;
+	    use_width = lwid * (in_hi - in_lo);
+      } else {
+	    off += loff + tail_pos * (long)lwid;
+	    use_width = lwid * tail_cnt;
+      }
+      return true;
+}
+
+/*
  * Test if the tail name (method_name argument) is a member name and
  * the net is a struct. If that turns out to be the case, and the
  * struct is packed, then return a NetExpr that selects the member out
@@ -4139,21 +4260,20 @@ static NetExpr* check_for_struct_members(const LineInfo*li,
 		  struct_type = 0;
 
 		  if (!member_comp.index.empty()) {
-
-			if (member_comp.index.size() > 1) {
-			      cerr << li->get_fileline() << ": error: "
-				   << "Too many index expressions for enum member." << endl;
-			      des->errors += 1;
+			  // Select through the dimensions of the base type.
+			netranges_t dims = tmp_enum->slice_dimensions();
+			if (dims.empty())
+			      dims.push_back(netrange_t(tmp_enum->packed_width() - 1, 0));
+			unsigned long x_width = 0;
+			if (! select_member_bits(li, des, scope, dims, member_comp,
+						 "enum member", off, use_width,
+						 pad_hi, pad_lo, x_width))
 			      return nullptr;
+			if (x_width) {
+			      NetEConst*xxx = make_const_x(x_width);
+			      xxx->set_line(*li);
+			      return xxx;
 			}
-
-			long tail_off = 0;
-			unsigned long tail_wid = 0;
-			bool rc = calculate_part(li, des, scope, member_comp.index.back(), tail_off, tail_wid);
-			if (! rc) return nullptr;
-
-			off += tail_off;
-			use_width = tail_wid;
 		  }
 
 	    } else if (const netvector_t*mem_vec = dynamic_cast<const netvector_t*>(member_type)) {
@@ -4182,119 +4302,15 @@ static NetExpr* check_for_struct_members(const LineInfo*li,
 		    // member_path, because the array element of this
 		    // kind of array cannot be a struct.
 		  if (!member_comp.index.empty()) {
-			  // These are the dimensions defined by the type
-			const netranges_t&mem_packed_dims = mem_vec->packed_dims();
-
-			if (member_comp.index.size() > mem_packed_dims.size()) {
-			      cerr << li->get_fileline() << ": error: "
-				   << "Too many index expressions for member." << endl;
-			      des->errors += 1;
+			unsigned long x_width = 0;
+			if (! select_member_bits(li, des, scope, mem_vec->packed_dims(),
+						 member_comp, "member", off, use_width,
+						 pad_hi, pad_lo, x_width))
 			      return nullptr;
-			}
-
-			  // Evaluate all but the last index expression, into prefix_indices.
-			list<long>prefix_indices;
-			bool rc = evaluate_index_prefix(des, scope, prefix_indices, member_comp.index);
-			if (! rc) return nullptr;
-
-			if (debug_elaborate) {
-			      cerr << li->get_fileline() << ": check_for_struct_members: "
-				   << "prefix_indices.size()==" << prefix_indices.size()
-				   << ", mem_packed_dims.size()==" << mem_packed_dims.size()
-				   << endl;
-			}
-
-			long tail_off = 0;
-			unsigned long tail_wid = 0;
-			rc = calculate_part(li, des, scope, member_comp.index.back(), tail_off, tail_wid);
-			if (! rc) return nullptr;
-
-			if (debug_elaborate) {
-			      cerr << li->get_fileline() << ": check_for_struct_member: "
-				   << "calculate_part for tail returns tail_off=" << tail_off
-				   << ", tail_wid=" << tail_wid
-				   << endl;
-			}
-
-
-			  // The index range that the final select covers, in
-			  // the numbering of the last indexed dimension.
-			long sel_lo = tail_off;
-			long sel_hi = tail_off + (long)tail_wid - 1;
-			if (member_comp.index.back().sel == index_component_t::SEL_PART) {
-				// calculate_part returns the lsb of the
-				// select, so the range depends on the order
-				// of the msb and lsb.
-			      NetExpr*texpr = elab_and_eval(des, scope, member_comp.index.back().msb, -1, true);
-			      long msb;
-			      bool ok = texpr && eval_as_long(msb, texpr);
-			      ivl_assert(*li, ok);
-			      delete texpr;
-			      sel_lo = min(msb, tail_off);
-			      sel_hi = max(msb, tail_off);
-			}
-
-			  // Now use the prefix_to_slice function to calculate the
-			  // offset and width of the slice addressed by the
-			  // prefix indices. Use the lsb of the last dimension,
-			  // which is always in range, to get the offset of
-			  // that slice. The lwid coming out of prefix_to_slice
-			  // is the width of one element of the last dimension.
-			const netrange_t&tail_dim = mem_packed_dims[prefix_indices.size()];
-			long loff;
-			unsigned long lwid;
-			rc = prefix_to_slice(mem_packed_dims, prefix_indices,
-					     tail_dim.get_lsb(), loff, lwid);
-			ivl_assert(*li, rc);
-
-			  // The canonical position of the lowest selected
-			  // element within the slice. For an ascending range
-			  // the highest index is the least significant.
-			long tail_pos = tail_dim.get_msb() >= tail_dim.get_lsb()
-			      ? sel_lo - tail_dim.get_lsb()
-			      : tail_dim.get_lsb() - sel_hi;
-			long tail_cnt = sel_hi - sel_lo + 1;
-			long dim_wid = tail_dim.width();
-
-			if (debug_elaborate) {
-			      cerr << li->get_fileline() << ": check_for_struct_members: "
-				   << "Calculate loff=" << loff << " lwid=" << lwid
-				   << " tail_pos=" << tail_pos << " tail_cnt=" << tail_cnt
-				   << " off=" << off << " use_width=" << use_width
-				   << endl;
-			}
-
-			if (tail_pos + tail_cnt <= 0 || tail_pos >= dim_wid) {
-			      if (warn_ob_select) {
-				    cerr << li->get_fileline() << ": warning: "
-					 << "Select of member " << member_name
-					 << " is out of range, returning 'bx." << endl;
-			      }
-			      NetEConst*xxx = make_const_x(lwid * tail_cnt);
+			if (x_width) {
+			      NetEConst*xxx = make_const_x(x_width);
 			      xxx->set_line(*li);
 			      return xxx;
-			}
-
-			if (tail_pos < 0 || tail_pos + tail_cnt > dim_wid) {
-				// Part of the select is outside the
-				// member. Select only the bits inside it
-				// and pad with 'bx, so the result never
-				// holds the bits of a neighboring member.
-			      if (warn_ob_select) {
-				    cerr << li->get_fileline() << ": warning: "
-					 << "Select of member " << member_name
-					 << " is partially out of range, returning 'bx"
-					 << " for the bits out of range." << endl;
-			      }
-			      long in_lo = max(tail_pos, 0L);
-			      long in_hi = min(tail_pos + tail_cnt, dim_wid);
-			      pad_lo = (in_lo - tail_pos) * lwid;
-			      pad_hi = (tail_pos + tail_cnt - in_hi) * lwid;
-			      off += loff + in_lo * (long)lwid;
-			      use_width = lwid * (in_hi - in_lo);
-			} else {
-			      off += loff + tail_pos * (long)lwid;
-			      use_width = lwid * tail_cnt;
 			}
 		  }
 
