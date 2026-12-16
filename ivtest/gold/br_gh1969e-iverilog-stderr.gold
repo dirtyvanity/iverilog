@@ -1,0 +1,7 @@
+ivltests/br_gh1969e.v:10: error: A reference to a net or variable (`i') is not allowed in a constant expression.
+ivltests/br_gh1969e.v:10: error: All but the final index in a chain of indices must be a constant with no unknown or high-Z bits.
+ivltests/br_gh1969e.v:10:      : This index expressions violate the rule: i
+ivltests/br_gh1969e.v:11: error: A reference to a net or variable (`i') is not allowed in a constant expression.
+ivltests/br_gh1969e.v:11: error: All but the final index in a chain of indices must be a constant with no unknown or high-Z bits.
+ivltests/br_gh1969e.v:11:      : This index expressions violate the rule: i
+4 error(s) during elaboration.

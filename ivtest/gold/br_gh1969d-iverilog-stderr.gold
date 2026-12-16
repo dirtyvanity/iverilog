@@ -1,0 +1,4 @@
+ivltests/br_gh1969d.v:8: error: Member missing is not a member of struct type
+ivltests/br_gh1969d.v:9: error: Member missing is not a member of struct type
+ivltests/br_gh1969d.v:10: error: Member missing is not a member of struct type of v.hdr['sd0]
+3 error(s) during elaboration.
