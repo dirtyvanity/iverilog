@@ -21,6 +21,7 @@
 # include  "config.h"
 # include  "delay.h"
 # include  "tchk.h"
+# include <algorithm>
 # include <map>
 # include <set>
 # include <string>
@@ -126,6 +127,13 @@ static const struct opcode_table_s opcode_table[] = {
       { "%assign/wr",  of_ASSIGN_WR, 2,{OA_VPI_PTR, OA_BIT1, OA_NONE} },
       { "%assign/wr/d",of_ASSIGN_WRD,2,{OA_VPI_PTR, OA_BIT1, OA_NONE} },
       { "%assign/wr/e",of_ASSIGN_WRE,1,{OA_VPI_PTR, OA_NONE, OA_NONE} },
+      { "%assoc/delete",   of_ASSOC_DELETE,   1,{OA_FUNC_PTR, OA_NONE,      OA_NONE} },
+      { "%assoc/iter/str", of_ASSOC_ITER_STR, 2,{OA_FUNC_PTR, OA_BIT1,      OA_NONE} },
+      { "%assoc/iter/v",   of_ASSOC_ITER_V,   2,{OA_FUNC_PTR, OA_BIT1,      OA_NONE} },
+      { "%assoc/ix/str",   of_ASSOC_IX_STR,   3,{OA_FUNC_PTR, OA_BIT1,      OA_BIT2} },
+      { "%assoc/ix/str/w", of_ASSOC_IX_STR_W, 2,{OA_STRING,   OA_FUNC_PTR2, OA_NONE} },
+      { "%assoc/ix/v",     of_ASSOC_IX_V,     3,{OA_FUNC_PTR, OA_BIT1,      OA_BIT2} },
+      { "%assoc/ix/v/w",   of_ASSOC_IX_V_W,   2,{OA_STRING,   OA_FUNC_PTR2, OA_NONE} },
       { "%blend",     of_BLEND,     0, {OA_NONE, OA_NONE, OA_NONE} },
       { "%blend/str", of_BLEND_STR, 0, {OA_NONE, OA_NONE, OA_NONE} },
       { "%blend/wr",  of_BLEND_WR,  0, {OA_NONE, OA_NONE, OA_NONE} },
@@ -314,6 +322,7 @@ static const struct opcode_table_s opcode_table[] = {
       { "%qpop/prop/f/v",   of_QPOP_PROP_F_V,    2, {OA_NUMBER, OA_BIT1, OA_NONE} },
       { "%qslice", of_QSLICE, 0, {OA_NONE, OA_NONE, OA_NONE} },
       { "%queue/append_word", of_QUEUE_APPEND_WORD, 1, {OA_BIT1, OA_NONE, OA_NONE} },
+      { "%queue/copy", of_QUEUE_COPY, 3, {OA_BIT1, OA_BIT2, OA_STRING} },
       { "%queue/find/index/prop/v", of_QUEUE_FIND_INDEX_PROP_V, 2, {OA_NUMBER, OA_BIT1, OA_NONE} },
       { "%queue/find/index/v", of_QUEUE_FIND_INDEX_V, 2, {OA_FUNC_PTR, OA_BIT1, OA_NONE} },
       { "%queue/find/prop/v", of_QUEUE_FIND_PROP_V, 2, {OA_NUMBER, OA_BIT1, OA_NONE} },
@@ -345,6 +354,7 @@ static const struct opcode_table_s opcode_table[] = {
       { "%queue/new_empty", of_QUEUE_NEW_EMPTY, 2, {OA_BIT1, OA_STRING, OA_NONE} },
       { "%queue/size", of_QUEUE_SIZE, 1, {OA_FUNC_PTR, OA_NONE, OA_NONE} },
       { "%queue/unique/index/obj/r", of_QUEUE_UNIQUE_INDEX_OBJ_R, 0, {OA_NONE, OA_NONE, OA_NONE} },
+      { "%queue/unique/index/obj/s", of_QUEUE_UNIQUE_INDEX_OBJ_S, 0, {OA_NONE, OA_NONE, OA_NONE} },
       { "%queue/unique/index/obj/v", of_QUEUE_UNIQUE_INDEX_OBJ_V, 1, {OA_BIT1, OA_NONE, OA_NONE} },
       { "%queue/unique/index/prop/v", of_QUEUE_UNIQUE_INDEX_PROP_V, 2, {OA_NUMBER, OA_BIT1, OA_NONE} },
       { "%queue/unique/index/v", of_QUEUE_UNIQUE_INDEX_V, 2, {OA_FUNC_PTR, OA_BIT1, OA_NONE} },
@@ -1228,6 +1238,28 @@ static bool link_signed_recrem(const signed_recrem_link& link, const std::set<vp
       return true;
 }
 
+// A startup annotation may move a named clock only when all of its local
+// timing consumers are compatible. A static shift already owns its links.
+static void prepare_annotatable_setuphold_references(const std::set<vpiHandle>& aliases)
+{
+      for (auto& group : setuphold_references) {
+            auto pos = timing_delays.find(group.first);
+            if (pos == timing_delays.end() || restricted_timing_sources.count(group.first)) continue;
+            auto*stream = static_cast<vvp_fun_tchk_delay*>(pos->second->fun);
+            if (!stream->has_named_terminal || stream->shift || !stream->checks.empty()) continue;
+            auto*clock = dynamic_cast<__vpiSignal*>(vvp_lookup_handle(group.first.c_str()));
+            if (!clock || !clock->node || aliases.count(clock)) continue;
+            // An unqualified event observes transitions on both polarities.
+            if (std::any_of(group.second.begin(), group.second.end(), [](vvp_net_t*net) {
+                  auto*check = static_cast<vvp_fun_tchk_setuphold*>(net->fun);
+                  return !check->has_edge_qualifiers();
+            })) continue;
+            stream->reference_checks.swap(group.second);
+            for (auto*net : stream->reference_checks)
+                  static_cast<vvp_fun_tchk_setuphold*>(net->fun)->annotatable_reference = stream;
+      }
+}
+
 void compile_cleanup(void)
 {
       int lnerrs = -1;
@@ -1279,7 +1311,7 @@ void compile_cleanup(void)
                   compile_errors += 1;
             }
       }
-      if (!signed_recrem_links.empty()) {
+      if (!signed_recrem_links.empty() || !setuphold_references.empty()) {
             const auto aliases = aliased_timing_sources();
             for (const auto& link : signed_recrem_links) {
                   auto*rr = static_cast<vvp_fun_tchk_recrem*>(link.net->fun);
@@ -1287,6 +1319,7 @@ void compile_cleanup(void)
                       (rr->negative_recovery || rr->negative_removal))
                         rr->approximate_signed();
             }
+            prepare_annotatable_setuphold_references(aliases);
       }
       signed_recrem_links.clear();
       setuphold_references.clear();

@@ -7512,6 +7512,14 @@ static void queue_key_first_indices(vvp_darray* keys, unsigned key_wid,
 			keys->get_word(j, vj);
 			if (vi == vj) { seen = true; break; }
 		  }
+	    } else if (key_kind == 2) {
+		  std::string vi;
+		  keys->get_word(i, vi);
+		  for (size_t j = 0; j < i; j += 1) {
+			std::string vj;
+			keys->get_word(j, vj);
+			if (vi == vj) { seen = true; break; }
+		  }
 	    } else {
 		  vvp_vector4_t vi(key_wid);
 		  keys->get_word(i, vi);
@@ -8123,22 +8131,32 @@ bool of_QUEUE_UNIQUE_INDEX_OBJ_V(vthread_t thr, vvp_code_t cp)
       return true;
 }
 
-/* %queue/unique/index/obj/r
-   First-occurrence indices of distinct real key values. */
-bool of_QUEUE_UNIQUE_INDEX_OBJ_R(vthread_t thr, vvp_code_t cp)
+/* First-occurrence indices of distinct real or string key values. */
+static bool queue_unique_index_obj(vthread_t thr, int key_kind)
 {
-      (void) cp;
       vvp_object_t keys_obj;
       thr->pop_object(keys_obj);
       vvp_darray* keys = keys_obj.peek<vvp_darray>();
       std::vector<size_t> idx;
-      queue_key_first_indices(keys, 0, 1, idx);
+      queue_key_first_indices(keys, 0, key_kind, idx);
       vvp_queue_vec4* dst = new vvp_queue_vec4(32);
       for (size_t k = 0; k < idx.size(); k += 1) {
 	    dst->push_back(queue_unique_ulong_to_vec4((unsigned long)idx[k], 32), 0);
       }
       thr->push_object(vvp_object_t(dst));
       return true;
+}
+
+bool of_QUEUE_UNIQUE_INDEX_OBJ_R(vthread_t thr, vvp_code_t cp)
+{
+      (void) cp;
+      return queue_unique_index_obj(thr, 1);
+}
+
+bool of_QUEUE_UNIQUE_INDEX_OBJ_S(vthread_t thr, vvp_code_t cp)
+{
+      (void) cp;
+      return queue_unique_index_obj(thr, 2);
 }
 
 /* %queue/unique/with/v <elem_wid>, <key_wid>
@@ -8514,20 +8532,34 @@ bool of_PUSH_IX_VEC4(vthread_t thr, vvp_code_t cp)
       return true;
 }
 
-/* Create an empty accumulator queue. The element type operand selects
-   vec4 (0), real (1) or string (2); width applies to vec4 only. */
+/* The width applies to vec4 queues only. */
+static vvp_queue* new_empty_queue(const char*type, unsigned wid)
+{
+      if (type && strcmp(type, "real") == 0)
+	    return new vvp_queue_real();
+      if (type && strcmp(type, "string") == 0)
+	    return new vvp_queue_string();
+      if (type && strcmp(type, "object") == 0)
+	    return new vvp_queue_object();
+      return new vvp_queue_vec4(wid);
+}
+
 bool of_QUEUE_NEW_EMPTY(vthread_t thr, vvp_code_t cp)
 {
-      const char* type = cp->text;
-      vvp_queue* q;
-      if (type && strcmp(type, "real") == 0) {
-	    q = new vvp_queue_real();
-      } else if (type && strcmp(type, "string") == 0) {
-	    q = new vvp_queue_string();
-      } else {
-	    q = new vvp_queue_vec4(cp->bit_idx[0]);
-      }
-      thr->push_object(vvp_object_t(q));
+      thr->push_object(vvp_object_t(new_empty_queue(cp->text, cp->bit_idx[0])));
+      return true;
+}
+
+/* %queue/copy <wid>, <max-size>, <type>
+   Replace the source on the stack with a private queue of the target type. */
+bool of_QUEUE_COPY(vthread_t thr, vvp_code_t cp)
+{
+      vvp_object_t src;
+      thr->pop_object(src);
+      vvp_queue*queue = new_empty_queue(cp->text, cp->bit_idx[0]);
+      if (!src.test_nil())
+	    queue->copy_elems(src, cp->bit_idx[1]);
+      thr->push_object(vvp_object_t(queue));
       return true;
 }
 
@@ -10077,5 +10109,167 @@ bool of_REAP_UFUNC(vthread_t thr, vvp_code_t cp)
             thr->rd_context = 0;
       }
 
+      return true;
+}
+
+/*
+ * Associative arrays (IEEE1800-2017 7.8). The %assoc/ix instructions
+ * turn the key on the stack into a slot of the array, so that the
+ * %load/dar and %store/dar instructions can then access the entry.
+ */
+static vvp_assoc* assoc_of(vvp_net_t*net)
+{
+      vvp_fun_signal_object*obj = dynamic_cast<vvp_fun_signal_object*> (net->fun);
+      assert(obj);
+      return obj->get_object().peek<vvp_assoc>();
+}
+
+static vvp_assoc* assoc_for_write(vthread_t thr, vvp_net_t*net, const char*code)
+{
+      vvp_assoc*aa = assoc_of(net);
+      if (aa == nullptr) {
+	    vvp_assoc*tmp = vvp_assoc::create(code);
+	    assert(tmp);
+	    vvp_object_t val (tmp);
+	    vvp_net_ptr_t ptr (net, 0);
+	    vvp_send_object(ptr, val, thr->wt_context);
+	    aa = assoc_of(net);
+	    assert(aa);
+      }
+      return aa;
+}
+
+static void assoc_set_slot(vthread_t thr, unsigned reg, const vvp_assoc*aa,
+			   const std::string*key, bool warn)
+{
+      unsigned slot;
+      if (aa && key && aa->find(*key, slot)) {
+	    thr->words[reg].w_int = slot;
+	    thr->flags[4] = BIT4_0;
+	    return;
+      }
+
+      thr->words[reg].w_int = 0;
+      thr->flags[4] = BIT4_1;
+      if (warn)
+	    cerr << thr->get_fileline()
+	         << "Warning: reading " << (key ? "a nonexistent" : "an undefined")
+	         << " associative array entry, returning the default value."
+	         << endl;
+}
+
+/*
+ * %assoc/ix/str <var>, <reg>, <warn>
+ * %assoc/ix/v <var>, <reg>, <warn>
+ *   Pop the key (string or vec4 stack) and look it up. If it is there,
+ *   put its slot in index register <reg> and clear flag 4. If not (or the
+ *   key has x or z bits), set flag 4, and when <warn> is 1 (a read)
+ *   print the warning IEEE1800-2017 7.8.6 asks for.
+ */
+bool of_ASSOC_IX_STR(vthread_t thr, vvp_code_t cp)
+{
+      std::string key = thr->pop_str();
+      assoc_set_slot(thr, cp->bit_idx[0], assoc_of(cp->net), &key,
+		     cp->bit_idx[1]);
+      return true;
+}
+
+bool of_ASSOC_IX_V(vthread_t thr, vvp_code_t cp)
+{
+      vvp_vector4_t val = thr->pop_vec4();
+      const vvp_assoc*aa = assoc_of(cp->net);
+      std::string key;
+      bool ok = !val.has_xz();
+      if (ok && aa) ok = aa->encode_key(val, key);
+      assoc_set_slot(thr, cp->bit_idx[0], aa, ok ? &key : nullptr,
+		     cp->bit_idx[1]);
+      return true;
+}
+
+/*
+ * %assoc/ix/str/w "<code>", <var>
+ * %assoc/ix/v/w "<code>", <var>
+ *   Pop the key and find or add its entry, making the array (of the type
+ *   <code>) if the variable is still null. The slot goes to index
+ *   register 3 and flag 4 is cleared. An integral key with x or z bits
+ *   sets flag 4 instead, so the following store warns and does nothing.
+ */
+bool of_ASSOC_IX_STR_W(vthread_t thr, vvp_code_t cp)
+{
+      std::string key = thr->pop_str();
+      vvp_assoc*aa = assoc_for_write(thr, cp->net2, cp->text);
+      thr->words[3].w_int = aa->insert(key);
+      thr->flags[4] = BIT4_0;
+      return true;
+}
+
+bool of_ASSOC_IX_V_W(vthread_t thr, vvp_code_t cp)
+{
+      vvp_vector4_t val = thr->pop_vec4();
+      vvp_assoc*aa = assoc_for_write(thr, cp->net2, cp->text);
+      std::string key;
+      if (aa->encode_key(val, key)) {
+	    thr->words[3].w_int = aa->insert(key);
+	    thr->flags[4] = BIT4_0;
+      } else {
+	    thr->words[3].w_int = 0;
+	    thr->flags[4] = BIT4_1;
+      }
+      return true;
+}
+
+/*
+ * %assoc/delete <var>
+ *   Remove the entry whose slot is in index register 3, unless flag 4
+ *   says that the key was not found.
+ */
+bool of_ASSOC_DELETE(vthread_t thr, vvp_code_t cp)
+{
+      vvp_assoc*aa = assoc_of(cp->net);
+      if (aa && thr->flags[4] == BIT4_0)
+	    aa->erase_slot(thr->words[3].w_int);
+      return true;
+}
+
+/*
+ * %assoc/iter/str <var>, <op>
+ * %assoc/iter/v <var>, <op>
+ *   Pop a key and push the first (op 0), last (1), next (2) or previous
+ *   (3) key of the array. Flag 4 is set if there is one; if not, the
+ *   popped key is pushed back unchanged and flag 4 is cleared.
+ */
+bool of_ASSOC_ITER_STR(vthread_t thr, vvp_code_t cp)
+{
+      std::string key = thr->pop_str();
+      const vvp_assoc*aa = assoc_of(cp->net);
+      std::string to;
+      if (aa && aa->step(cp->bit_idx[0], key, to)) {
+	    thr->push_str(to);
+	    thr->flags[4] = BIT4_1;
+      } else {
+	    thr->push_str(key);
+	    thr->flags[4] = BIT4_0;
+      }
+      return true;
+}
+
+bool of_ASSOC_ITER_V(vthread_t thr, vvp_code_t cp)
+{
+      vvp_vector4_t val = thr->pop_vec4();
+      const vvp_assoc*aa = assoc_of(cp->net);
+      int op = cp->bit_idx[0];
+      std::string from, to;
+      bool ok = false;
+      if (aa && (op < 2 || aa->encode_key(val, from)))
+	    ok = aa->step(op, from, to);
+      if (ok) {
+	    vvp_vector4_t res (val.size());
+	    aa->decode_key(to, res);
+	    thr->push_vec4(res);
+	    thr->flags[4] = BIT4_1;
+      } else {
+	    thr->push_vec4(val);
+	    thr->flags[4] = BIT4_0;
+      }
       return true;
 }

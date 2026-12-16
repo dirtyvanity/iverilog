@@ -256,6 +256,8 @@ class PCallTask  : public Statement {
       NetProc* elaborate_sys(Design*des, NetScope*scope) const;
       NetProc* elaborate_usr(Design*des, NetScope*scope) const;
       NetProc* elaborate_sort_with_(Design*des, NetScope*scope) const;
+      NetProc* elaborate_assoc_method_(Design*des, NetScope*scope,
+				       perm_string method_name) const;
 
       NetProc*elaborate_method_(Design*des, NetScope*scope,
                                 bool add_this_flag = false) const;
@@ -562,6 +564,9 @@ class PForeach : public Statement {
     private:
       NetProc* elaborate_static_array_(Design*des, NetScope*scope,
 				       const netranges_t&dims) const;
+      NetProc* elaborate_assoc_(Design*des, NetScope*scope,
+				const class netassoc_t*assoc,
+				NetExpr*array_expr) const;
 
     private:
       std::unique_ptr<PEIdent> array_var_;

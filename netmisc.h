@@ -462,6 +462,24 @@ extern NetExpr* elab_and_eval(Design*des, NetScope*scope,
 			      bool need_const);
 
 /*
+ * Elaborate the index of an associative array as a key of the array's
+ * index type: a string, a value of the integral index type, or a
+ * self-determined integral value for the wildcard index [*].
+ */
+class netassoc_t;
+extern NetExpr* elab_assoc_key(Design*des, NetScope*scope,
+			       const netassoc_t*assoc, PExpr*key);
+
+/*
+ * The array manipulation methods (IEEE1800-2017 7.12) by kind: locator
+ * (7.12.1), ordering (7.12.2) and reduction (7.12.3). The ordering
+ * methods do not apply to associative arrays.
+ */
+extern bool is_array_locator_method(perm_string name);
+extern bool is_array_ordering_method(perm_string name);
+extern bool is_array_reduction_method(perm_string name);
+
+/*
  * This function is a variant of elab_and_eval that elaborates and
  * evaluates the arguments of a system task.
  */

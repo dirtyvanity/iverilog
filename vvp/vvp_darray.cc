@@ -19,6 +19,8 @@
 
 # include  "vvp_darray.h"
 # include  <algorithm>
+# include  <cassert>
+# include  <cstdlib>
 # include  <functional>
 # include  <iostream>
 # include  <numeric>
@@ -1408,4 +1410,371 @@ void vvp_queue_vec4::sort_values(vvp_darray&values, bool descending,
 void vvp_queue_vec4::shuffle_elems(void)
 {
       std::shuffle(queue.begin(), queue.end(), shuffle_rng());
+}
+
+vvp_assoc::vvp_assoc(key_kind_t key_kind, elem_kind_t elem_kind, unsigned wid)
+: key_kind_(key_kind), elem_kind_(elem_kind), wid_(wid),
+  keys_(key_less{key_kind == KEY_WILDCARD})
+{
+}
+
+vvp_assoc::~vvp_assoc()
+{
+}
+
+vvp_assoc* vvp_assoc::create(const char*code)
+{
+      key_kind_t key_kind;
+      switch (code[0]) {
+	  case 'S':
+	    key_kind = KEY_STRING;
+	    break;
+	  case 'u':
+	    key_kind = KEY_UNSIGNED;
+	    break;
+	  case 's':
+	    key_kind = KEY_SIGNED;
+	    break;
+	  case 'w':
+	    key_kind = KEY_WILDCARD;
+	    break;
+	  default:
+	    return nullptr;
+      }
+      if (code[1] != ':')
+	    return nullptr;
+
+      const char*elem = code + 2;
+      if (elem[0] == 's' && (elem[1] == 'b' || elem[1] == 'v'))
+	    elem += 1;
+
+      unsigned wid = 0;
+      elem_kind_t elem_kind;
+      switch (elem[0]) {
+	  case 'b':
+	    elem_kind = ELEM_VEC2;
+	    wid = strtoul(elem + 1, nullptr, 10);
+	    break;
+	  case 'v':
+	    elem_kind = ELEM_VEC4;
+	    wid = strtoul(elem + 1, nullptr, 10);
+	    break;
+	  case 'r':
+	    elem_kind = ELEM_REAL;
+	    break;
+	  case 'S':
+	    elem_kind = ELEM_STRING;
+	    break;
+	  case 'o':
+	    elem_kind = ELEM_OBJECT;
+	    break;
+	  default:
+	    return nullptr;
+      }
+
+      return new vvp_assoc(key_kind, elem_kind, wid);
+}
+
+bool vvp_assoc::key_less::operator() (const std::string&a,
+				      const std::string&b) const
+{
+      if (by_length && a.size() != b.size())
+	    return a.size() < b.size();
+      return a < b;
+}
+
+size_t vvp_assoc::get_size(void) const
+{
+      return keys_.size();
+}
+
+bool vvp_assoc::encode_key(const vvp_vector4_t&val, std::string&key) const
+{
+      unsigned wid = val.size();
+      key.clear();
+      key.reserve(wid);
+      for (unsigned idx = wid ; idx > 0 ; idx -= 1) {
+	    switch (val.value(idx - 1)) {
+		case BIT4_0:
+		  key.push_back('0');
+		  break;
+		case BIT4_1:
+		  key.push_back('1');
+		  break;
+		default:
+		  return false;
+	    }
+      }
+
+      if (key_kind_ == KEY_SIGNED && wid > 0)
+	    key[0] = key[0] == '0' ? '1' : '0';
+
+      if (key_kind_ == KEY_WILDCARD) {
+	    size_t first = key.find('1');
+	    key.erase(0, first == std::string::npos ? key.size() : first);
+      }
+
+      return true;
+}
+
+void vvp_assoc::decode_key(const std::string&key, vvp_vector4_t&val) const
+{
+      unsigned wid = val.size();
+      size_t len = key.size();
+      bool sign = key_kind_ == KEY_SIGNED && len > 0 && key[0] == '0';
+      for (unsigned idx = 0 ; idx < wid ; idx += 1) {
+	    bool bit;
+	    if (idx < len) {
+		  size_t pos = len - 1 - idx;
+		  bit = key[pos] == '1';
+		  if (pos == 0 && key_kind_ == KEY_SIGNED)
+			bit = !bit;
+	    } else {
+		  bit = sign;
+	    }
+	    val.set_bit(idx, bit ? BIT4_1 : BIT4_0);
+      }
+}
+
+bool vvp_assoc::find(const std::string&key, unsigned&slot) const
+{
+      auto cur = keys_.find(key);
+      if (cur == keys_.end())
+	    return false;
+      slot = cur->second;
+      return true;
+}
+
+bool vvp_assoc::slot_used_(unsigned slot) const
+{
+      return slot < slot_keys_.size() && slot_keys_[slot] != keys_.end();
+}
+
+void vvp_assoc::add_slot_()
+{
+      slot_keys_.push_back(keys_.end());
+      switch (elem_kind_) {
+	  case ELEM_VEC4:
+	  case ELEM_VEC2:
+	    vec_.emplace_back();
+	    break;
+	  case ELEM_REAL:
+	    real_.push_back(0.0);
+	    break;
+	  case ELEM_STRING:
+	    str_.emplace_back();
+	    break;
+	  case ELEM_OBJECT:
+	    obj_.emplace_back();
+	    break;
+      }
+}
+
+/* Give a new entry the default value of its element type. */
+void vvp_assoc::init_slot_(unsigned slot)
+{
+      switch (elem_kind_) {
+	  case ELEM_VEC4:
+	    vec_[slot] = vvp_vector4_t(wid_, BIT4_X);
+	    break;
+	  case ELEM_VEC2:
+	    vec_[slot] = vvp_vector4_t(wid_, BIT4_0);
+	    break;
+	  case ELEM_REAL:
+	    real_[slot] = 0.0;
+	    break;
+	  case ELEM_STRING:
+	    str_[slot].clear();
+	    break;
+	  case ELEM_OBJECT:
+	    obj_[slot] = vvp_object_t();
+	    break;
+      }
+}
+
+/* Release what a deleted entry holds. */
+void vvp_assoc::free_slot_(unsigned slot)
+{
+      switch (elem_kind_) {
+	  case ELEM_VEC4:
+	  case ELEM_VEC2:
+	    vec_[slot] = vvp_vector4_t();
+	    break;
+	  case ELEM_REAL:
+	    break;
+	  case ELEM_STRING:
+	    std::string().swap(str_[slot]);
+	    break;
+	  case ELEM_OBJECT:
+	    obj_[slot] = vvp_object_t();
+	    break;
+      }
+}
+
+unsigned vvp_assoc::insert(const std::string&key)
+{
+      std::pair<key_map_t::iterator, bool> res = keys_.insert(std::make_pair(key, 0U));
+      if (!res.second)
+	    return res.first->second;
+
+      unsigned slot;
+      if (free_.empty()) {
+	    slot = slot_keys_.size();
+	    add_slot_();
+      } else {
+	    slot = free_.back();
+	    free_.pop_back();
+      }
+
+      res.first->second = slot;
+      slot_keys_[slot] = res.first;
+      init_slot_(slot);
+      return slot;
+}
+
+void vvp_assoc::erase_slot(unsigned slot)
+{
+      if (!slot_used_(slot))
+	    return;
+
+      keys_.erase(slot_keys_[slot]);
+      slot_keys_[slot] = keys_.end();
+      free_slot_(slot);
+      free_.push_back(slot);
+}
+
+bool vvp_assoc::step(int op, const std::string&from, std::string&to) const
+{
+      if (keys_.empty())
+	    return false;
+
+      switch (op) {
+	  case 0:
+	    to = keys_.begin()->first;
+	    return true;
+	  case 1:
+	    to = keys_.rbegin()->first;
+	    return true;
+	  case 2: {
+		auto cur = keys_.upper_bound(from);
+		if (cur == keys_.end())
+		      return false;
+		to = cur->first;
+		return true;
+	  }
+	  case 3: {
+		auto cur = keys_.lower_bound(from);
+		if (cur == keys_.begin())
+		      return false;
+		--cur;
+		to = cur->first;
+		return true;
+	  }
+	  default:
+	    return false;
+      }
+}
+
+/*
+ * The word access methods take a slot from find() or insert(). A free
+ * slot, or a value of a type other than the element type, reads as the
+ * default value and is not written.
+ */
+void vvp_assoc::set_word(unsigned adr, const vvp_vector4_t&value)
+{
+      if (!slot_used_(adr) || (elem_kind_ != ELEM_VEC4 && elem_kind_ != ELEM_VEC2))
+	    return;
+      vvp_vector4_t&dst = vec_[adr];
+      dst = value;
+      if (dst.size() != wid_)
+	    dst.resize(wid_);
+      if (elem_kind_ == ELEM_VEC2) {
+	    for (unsigned idx = 0 ; idx < wid_ ; idx += 1)
+		  if (dst.value(idx) != BIT4_1)
+			dst.set_bit(idx, BIT4_0);
+      }
+}
+
+void vvp_assoc::get_word(unsigned adr, vvp_vector4_t&value)
+{
+      if (!slot_used_(adr) || (elem_kind_ != ELEM_VEC4 && elem_kind_ != ELEM_VEC2)) {
+	    value = vvp_vector4_t(wid_, elem_kind_ == ELEM_VEC2 ? BIT4_0 : BIT4_X);
+	    return;
+      }
+      value = vec_[adr];
+}
+
+void vvp_assoc::set_word(unsigned adr, double value)
+{
+      if (!slot_used_(adr) || elem_kind_ != ELEM_REAL)
+	    return;
+      real_[adr] = value;
+}
+
+void vvp_assoc::get_word(unsigned adr, double&value)
+{
+      if (!slot_used_(adr) || elem_kind_ != ELEM_REAL) {
+	    value = 0.0;
+	    return;
+      }
+      value = real_[adr];
+}
+
+void vvp_assoc::set_word(unsigned adr, const std::string&value)
+{
+      if (!slot_used_(adr) || elem_kind_ != ELEM_STRING)
+	    return;
+      str_[adr] = value;
+}
+
+void vvp_assoc::get_word(unsigned adr, std::string&value)
+{
+      if (!slot_used_(adr) || elem_kind_ != ELEM_STRING) {
+	    value = "";
+	    return;
+      }
+      value = str_[adr];
+}
+
+void vvp_assoc::set_word(unsigned adr, const vvp_object_t&value)
+{
+      if (!slot_used_(adr) || elem_kind_ != ELEM_OBJECT)
+	    return;
+      obj_[adr] = value;
+}
+
+void vvp_assoc::get_word(unsigned adr, vvp_object_t&value)
+{
+      if (!slot_used_(adr) || elem_kind_ != ELEM_OBJECT) {
+	    value = vvp_object_t();
+	    return;
+      }
+      value = obj_[adr];
+}
+
+void vvp_assoc::shallow_copy(const vvp_object*obj)
+{
+      const vvp_assoc*that = dynamic_cast<const vvp_assoc*>(obj);
+      assert(that);
+      key_kind_ = that->key_kind_;
+      elem_kind_ = that->elem_kind_;
+      wid_ = that->wid_;
+      keys_ = that->keys_;
+      free_ = that->free_;
+      vec_ = that->vec_;
+      real_ = that->real_;
+      str_ = that->str_;
+      obj_ = that->obj_;
+	// The copied slots point at the keys of this map.
+      key_map_t::const_iterator none = keys_.end();
+      slot_keys_.assign(that->slot_keys_.size(), none);
+      for (key_map_t::const_iterator cur = keys_.begin() ; cur != keys_.end() ; ++cur)
+	    slot_keys_[cur->second] = cur;
+}
+
+vvp_object* vvp_assoc::duplicate(void) const
+{
+      vvp_assoc*res = new vvp_assoc(key_kind_, elem_kind_, wid_);
+      res->shallow_copy(this);
+      return res;
 }
