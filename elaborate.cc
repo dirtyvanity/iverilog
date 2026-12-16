@@ -1147,11 +1147,39 @@ NetNet*PGModule::resize_net_to_port_(Design*des, NetScope*scope,
       return tmp;
 }
 
-static bool need_bufz_for_input_port(const vector<NetNet*>&prts)
+static bool need_bufz_for_input_port(const vector<NetNet*>&prts,
+                                      const NetNet*sig, const Module*mod)
 {
       if (prts.empty()) return false;
       if (prts[0]->port_type() != NetNet::PINPUT) return false;
       if (prts[0]->pin(0).nexus()->drivers_present()) return true;
+
+      // A tied pair of inputs can make vlog95 emit an instance-specific
+      // module name that no longer matches the SDF CELLTYPE. Keep the
+      // second formal distinct until the translated source is compiled.
+      // Restrict this to scalar connections on leaf cells. An upward
+      // reference, for example, can need a different path in each body.
+      if (!preserve_specify_inputs || !gn_specify_blocks_flag ||
+          (mod->specify_paths.empty() && mod->timing_checks.empty()) ||
+          mod->has_hierarchical_name || !mod->param_names.empty() ||
+          !mod->specparams.empty() || !mod->generate_schemes.empty() ||
+          prts.size() != 1 || prts[0]->vector_width() != 1 ||
+          prts[0]->data_type() != IVL_VT_LOGIC ||
+          sig->vector_width() != 1 || sig->data_type() != IVL_VT_LOGIC)
+            return false;
+
+      const NetScope*scope = prts[0]->scope();
+      if (!scope->instance_arrays.empty() || sig->pins_are_virtual())
+            return false;
+      const Nexus*source = sig->pin(0).nexus();
+      if (!source) return false;
+      for (unsigned idx = 0; idx < scope->module_port_nets(); idx++) {
+            const NetNet*prev = scope->module_port_net(idx);
+            if (prev != prts[0] && prev->port_type() == NetNet::PINPUT &&
+                !prev->unpacked_dimensions() && !prev->pins_are_virtual() &&
+                prev->pin(0).nexus() == source)
+                  return true;
+      }
       return false;
 }
 
@@ -2034,7 +2062,7 @@ void PGModule::elaborate_mod_(Design*des, const Module*rmod, NetScope*scope) con
 		  }
 
 		    // Add module input buffers if needed
-		  if (need_bufz_for_input_port(prts) || gn_interconnect_flag == true) {
+		  if (need_bufz_for_input_port(prts, sig, rmod) || gn_interconnect_flag) {
 			  // FIXME improve this for multiple module instances
 			NetScope* inner_scope = scope->instance_arrays[get_name()][0];
 
@@ -8858,13 +8886,15 @@ void PRecRem::elaborate(Design*des, NetScope*scope) const
                   data_condition, data_condition_kind));
             check->timestamp_gate = stamp;
             check->timecheck_gate = enable;
-            const bool signed_pair = recovery_limit < 0 || removal_limit < 0;
+            const bool use_transport = recovery_limit < 0 || removal_limit < 0 ||
+                  (named_edges && !timestamp_cond_ && !timecheck_cond_ &&
+                   reference_edge == 1 && data_edge == -1);
             if (!timing_check_copy(des, scope, reference, delayed_reference_.get(),
                                    *this, "$recrem",
-                                   signed_pair ? &check->delayed_reference : nullptr) ||
+                                   use_transport ? &check->delayed_reference : nullptr) ||
                 !timing_check_copy(des, scope, data, delayed_data_.get(),
                                    *this, "$recrem",
-                                   signed_pair ? &check->delayed_data : nullptr)) return;
+                                   use_transport ? &check->delayed_data : nullptr)) return;
             check->set_line(*this);
             scope->add_recrem(std::move(check));
             return;
