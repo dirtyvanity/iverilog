@@ -502,6 +502,11 @@ class PEIdent : public PExpr {
       bool elaborate_member_lval_select(Design*des, NetScope*scope,
 					NetNet*member, NetExpr*&offset,
 					unsigned&wid) const;
+	// Check that a select of a class property is supported. If not,
+	// report an error and return false.
+      bool check_property_select_(Design*des, NetScope*scope,
+				  const NetNet*standin,
+				  const std::list<index_component_t>&index) const;
 	// While this is set, the reads of members through virtual
 	// interfaces are listed in it.
       static std::vector<NetESFunc*>*vif_loads;

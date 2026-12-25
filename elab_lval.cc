@@ -1351,6 +1351,10 @@ NetAssign_* PEIdent::elaborate_lval_net_class_member_(Design*des, NetScope*scope
 			netclass_t::free_property_standin(standin);
 			return nullptr;
 		  }
+		  if (!check_property_select_(des, scope, standin, member_cur.index)) {
+			netclass_t::free_property_standin(standin);
+			return nullptr;
+		  }
 		  NetExpr*offset;
 		  unsigned wid;
 		  unsigned errors = des->errors;
@@ -1865,6 +1869,44 @@ NetAssign_* PENumber::elaborate_lval(Design*des, NetScope*, bool, bool, bool) co
 	   << "in l-value expressions." << endl;
       des->errors += 1;
       return 0;
+}
+
+/*
+ * The code that elaborates a select of a variable relies on the number
+ * of indices being valid, on all but the last one being constant, and on
+ * an indexed part select of sub-arrays of a packed array having a
+ * constant base. Report the select of a property of a class object as an
+ * error if that is not the case. The standin is a variable with the type
+ * of the property.
+ */
+bool PEIdent::check_property_select_(Design*des, NetScope*scope,
+				     const NetNet*standin,
+				     const list<index_component_t>&index) const
+{
+      list<long>prefix_indices;
+      if (!calculate_packed_indices_(des, scope, standin, prefix_indices))
+	    return false;
+
+      const index_component_t&tail = index.back();
+      if (tail.sel != index_component_t::SEL_IDX_UP
+	  && tail.sel != index_component_t::SEL_IDX_DO)
+	    return true;
+      if (index.size() >= standin->packed_dims().size())
+	    return true;
+
+      const NetExpr*base = elab_and_eval(des, scope, tail.msb, -1);
+      if (base == nullptr)
+	    return false;
+
+      bool const_base = dynamic_cast<const NetEConst*>(base) != nullptr;
+      delete base;
+      if (!const_base) {
+	    cerr << get_fileline() << ": error: "
+		 << "Index expressions don't apply to this type of property."
+		 << endl;
+	    des->errors += 1;
+      }
+      return const_base;
 }
 
 /*

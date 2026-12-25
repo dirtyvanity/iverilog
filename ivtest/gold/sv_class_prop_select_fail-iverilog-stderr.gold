@@ -1,0 +1,18 @@
+ivltests/sv_class_prop_select_fail.v:20: error: Index expressions don't apply to this type of property.
+ivltests/sv_class_prop_select_fail.v:21: error: Index expressions don't apply to this type of property.
+ivltests/sv_class_prop_select_fail.v:22: error: Index expressions don't apply to this type of property.
+ivltests/sv_class_prop_select_fail.v:23: error: Index expressions don't apply to this type of property.
+ivltests/sv_class_prop_select_fail.v:24: error: Index expressions don't apply to this type of property.
+ivltests/sv_class_prop_select_fail.v:25: error: Index expressions don't apply to this type of property.
+ivltests/sv_class_prop_select_fail.v:26: error: Index expressions don't apply to this type of property.
+ivltests/sv_class_prop_select_fail.v:27: error: Index expressions don't apply to this type of property.
+ivltests/sv_class_prop_select_fail.v:28: error: Index expressions don't apply to this type of property.
+ivltests/sv_class_prop_select_fail.v:30: error: A reference to a net or variable (`k') is not allowed in a constant expression.
+ivltests/sv_class_prop_select_fail.v:30: error: All but the final index in a chain of indices must be a constant with no unknown or high-Z bits.
+ivltests/sv_class_prop_select_fail.v:30:      : This index expressions violate the rule: k
+ivltests/sv_class_prop_select_fail.v:31: error: A reference to a net or variable (`k') is not allowed in a constant expression.
+ivltests/sv_class_prop_select_fail.v:31: error: All but the final index in a chain of indices must be a constant with no unknown or high-Z bits.
+ivltests/sv_class_prop_select_fail.v:31:      : This index expressions violate the rule: k
+ivltests/sv_class_prop_select_fail.v:33: error: the number of indices (2) is greater than the number of dimensions (1).
+ivltests/sv_class_prop_select_fail.v:34: error: the number of indices (3) is greater than the number of dimensions (2).
+15 error(s) during elaboration.

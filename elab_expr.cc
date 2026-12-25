@@ -4758,6 +4758,10 @@ NetExpr* PEIdent::elaborate_expr_class_field_(Design*des, NetScope*scope,
 	    }
 
 	    NetNet*standin = class_type->make_property_standin(pidx);
+	    if (!check_property_select_(des, scope, standin, comp.index)) {
+		  netclass_t::free_property_standin(standin);
+		  return nullptr;
+	    }
 	    NetExpr*tmp = elaborate_expr_net(des, scope, standin, standin->scope(),
 					     expr_wid, flags);
 	    NetExpr*res = tmp;
