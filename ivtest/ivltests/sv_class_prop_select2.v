@@ -1,8 +1,10 @@
 // Check selects of a class property that use an index from a virtual
-// interface in a wait condition, and very large constant indices.
+// interface in a wait condition, very large constant indices, and part
+// selects that are much wider than what they select from.
 
 interface I;
   int idx = 1;
+  logic [7:0] m = 8'h00;
 endinterface
 
 module test;
@@ -83,6 +85,19 @@ module test;
     `check(c.v[33'h100000000], v[33'h100000000])
     `check(c.v[2147483648 +: 2], v[2147483648 +: 2])
     `check(c.v[2147483649:2147483648], v[2147483649:2147483648])
+
+    // Only the bits that exist are written.
+    c.v = 8'h00;
+    c.v[1 +: 40] = '1;
+    `check(c.v, 8'hfe)
+    v = 8'h00;
+    v[1 +: 70000] = '1;
+    `check(v, 8'hfe)
+    c.vif.m[1 +: 70000] = '1;
+    `check(i.m, 8'hfe)
+    c.vif.m = 8'h00;
+    c.vif.m[3 -: 70000] = '1;
+    `check(i.m, 8'h0f)
 
     if (!failed) begin
       $display("PASSED");

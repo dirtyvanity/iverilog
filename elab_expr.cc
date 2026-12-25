@@ -8073,7 +8073,7 @@ bool PEIdent::calculate_up_do_width_(Design*des, NetScope*scope,
       const NetEConst*wid_c = dynamic_cast<NetEConst*>(wid_ex);
 
       wid = wid_c && !wid_c->value().is_negative() ? wid_c->value().as_ulong() : 0;
-      if (wid > INT_MAX) {
+      if (wid > UINT_MAX) {
 	    cerr << index_tail.lsb->get_fileline() << ": error: "
 		 << "Indexed part select width " << wid << " is too large."
 		 << endl;

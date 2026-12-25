@@ -926,7 +926,7 @@ bool PEIdent::elaborate_lval_net_part_(Design*des,
       }
 
       unsigned long wid = moff - loff + 1;
-      if (wid > INT_MAX) {
+      if (wid > UINT_MAX) {
 	    cerr << get_fileline() << ": error: part select "
 		 << reg->name() << "[" << msb<<":"<<lsb<<"]"
 		 << " is too wide." << endl;
@@ -1368,6 +1368,16 @@ NetAssign_* PEIdent::elaborate_lval_net_class_member_(Design*des, NetScope*scope
 		  unsigned errors = des->errors;
 		  bool rc = elaborate_member_lval_select(des, scope, standin,
 							 offset, wid);
+		  if (rc && wid > standin->vector_width() && wid > width_cap) {
+			cerr << get_fileline() << ": error: The part select of "
+			     << standin->name() << " is " << wid
+			     << " bits wide, but " << standin->name()
+			     << " has only " << standin->vector_width()
+			     << " bits." << endl;
+			des->errors += 1;
+			delete offset;
+			rc = false;
+		  }
 		  netclass_t::free_property_standin(standin);
 		  if (!rc) {
 			if (des->errors != errors)
@@ -1923,15 +1933,7 @@ bool PEIdent::elaborate_member_lval_select(Design*des, NetScope*scope,
       const NetExpr*base = lv->get_base();
       if (rc) {
 	    wid = lv->lwidth();
-	    if (wid > member->vector_width() && wid > width_cap) {
-		  cerr << get_fileline() << ": error: The part select of "
-		       << member->name() << " is " << wid << " bits wide, but "
-		       << member->name() << " has only "
-		       << member->vector_width() << " bits." << endl;
-		  des->errors += 1;
-		  rc = false;
-	    }
-	    if (base && rc)
+	    if (base)
 		  offset = base->dup_expr();
 	      // A constant offset that is outside the member can be too
 	      // large for the code generator. Write nothing instead.
