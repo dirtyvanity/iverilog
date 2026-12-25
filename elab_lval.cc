@@ -853,7 +853,8 @@ bool PEIdent::elaborate_lval_net_part_(Design*des,
 
       list<long> prefix_indices;
       bool rc = calculate_packed_indices_(des, scope, lv->sig(), prefix_indices);
-      ivl_assert(*this, rc);
+      if (!rc)
+	    return false;
 
 	// The range expressions of a part select must be
 	// constant. The calculate_parts_ function calculates the
@@ -925,6 +926,13 @@ bool PEIdent::elaborate_lval_net_part_(Design*des,
       }
 
       unsigned long wid = moff - loff + 1;
+      if (wid > INT_MAX) {
+	    cerr << get_fileline() << ": error: part select "
+		 << reg->name() << "[" << msb<<":"<<lsb<<"]"
+		 << " is too wide." << endl;
+	    des->errors += 1;
+	    return false;
+      }
 
 	// Special case: The range winds up selecting the entire
 	// vector. Treat this as no part select at all.
@@ -966,7 +974,8 @@ bool PEIdent::elaborate_lval_net_idx_(Design*des,
 
       list<long>prefix_indices;
       bool rc = calculate_packed_indices_(des, scope, lv->sig(), prefix_indices);
-      ivl_assert(*this, rc);
+      if (!rc)
+	    return false;
 
       const name_component_t&name_tail = path_.back();;
       ivl_assert(*this, !name_tail.index.empty());
@@ -1136,7 +1145,10 @@ bool PEIdent::elaborate_lval_net_idx_(Design*des,
 		  des->errors += 1;
 		  return false;
 	    }
-	    ivl_assert(*this, prefix_indices.size()+1 == reg->packed_dims().size());
+	    if (prefix_indices.size()+1 < reg->packed_dims().size()) {
+		  report_variable_slice_base_(des, reg);
+		  return false;
+	    }
 	      /* Correct the mux for the range of the vector. */
 	    if (use_sel == index_component_t::SEL_IDX_UP) {
 		  base = normalize_variable_part_base(prefix_indices, base,
@@ -1348,10 +1360,6 @@ NetAssign_* PEIdent::elaborate_lval_net_class_member_(Design*des, NetScope*scope
 			cerr << get_fileline() << ": error: can not select "
 			     << "part of scalar: " << standin->name() << endl;
 			des->errors += 1;
-			netclass_t::free_property_standin(standin);
-			return nullptr;
-		  }
-		  if (!check_property_select_(des, scope, standin, member_cur.index)) {
 			netclass_t::free_property_standin(standin);
 			return nullptr;
 		  }
@@ -1872,44 +1880,6 @@ NetAssign_* PENumber::elaborate_lval(Design*des, NetScope*, bool, bool, bool) co
 }
 
 /*
- * The code that elaborates a select of a variable relies on the number
- * of indices being valid, on all but the last one being constant, and on
- * an indexed part select of sub-arrays of a packed array having a
- * constant base. Report the select of a property of a class object as an
- * error if that is not the case. The standin is a variable with the type
- * of the property.
- */
-bool PEIdent::check_property_select_(Design*des, NetScope*scope,
-				     const NetNet*standin,
-				     const list<index_component_t>&index) const
-{
-      list<long>prefix_indices;
-      if (!calculate_packed_indices_(des, scope, standin, prefix_indices))
-	    return false;
-
-      const index_component_t&tail = index.back();
-      if (tail.sel != index_component_t::SEL_IDX_UP
-	  && tail.sel != index_component_t::SEL_IDX_DO)
-	    return true;
-      if (index.size() >= standin->packed_dims().size())
-	    return true;
-
-      const NetExpr*base = elab_and_eval(des, scope, tail.msb, -1);
-      if (base == nullptr)
-	    return false;
-
-      bool const_base = dynamic_cast<const NetEConst*>(base) != nullptr;
-      delete base;
-      if (!const_base) {
-	    cerr << get_fileline() << ": error: "
-		 << "Index expressions don't apply to this type of property."
-		 << endl;
-	    des->errors += 1;
-      }
-      return const_base;
-}
-
-/*
  * Elaborate the select of a member of an interface that is written
  * through a virtual interface, or of a property of a class object. The
  * select is elaborated as a select of the member of an instance of the
@@ -1952,9 +1922,27 @@ bool PEIdent::elaborate_member_lval_select(Design*des, NetScope*scope,
 
       const NetExpr*base = lv->get_base();
       if (rc) {
-	    if (base)
-		  offset = base->dup_expr();
 	    wid = lv->lwidth();
+	    if (wid > member->vector_width() && wid > width_cap) {
+		  cerr << get_fileline() << ": error: The part select of "
+		       << member->name() << " is " << wid << " bits wide, but "
+		       << member->name() << " has only "
+		       << member->vector_width() << " bits." << endl;
+		  des->errors += 1;
+		  rc = false;
+	    }
+	    if (base && rc)
+		  offset = base->dup_expr();
+	      // A constant offset that is outside the member can be too
+	      // large for the code generator. Write nothing instead.
+	    const NetEConst*base_c = dynamic_cast<const NetEConst*>(offset);
+	    if (base_c && base_c->value().is_defined()) {
+		  long off = base_c->value().as_long();
+		  if (off >= (long)member->vector_width() || off + (long)wid <= 0) {
+			delete offset;
+			offset = new NetEConst(verinum(verinum::Vx));
+		  }
+	    }
       }
 	// The l-value does not delete its base expression.
       delete base;

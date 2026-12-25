@@ -502,11 +502,6 @@ class PEIdent : public PExpr {
       bool elaborate_member_lval_select(Design*des, NetScope*scope,
 					NetNet*member, NetExpr*&offset,
 					unsigned&wid) const;
-	// Check that a select of a class property is supported. If not,
-	// report an error and return false.
-      bool check_property_select_(Design*des, NetScope*scope,
-				  const NetNet*standin,
-				  const std::list<index_component_t>&index) const;
 	// While this is set, the reads of members through virtual
 	// interfaces are listed in it.
       static std::vector<NetESFunc*>*vif_loads;
@@ -592,6 +587,9 @@ class PEIdent : public PExpr {
       NetExpr* calculate_up_do_base_(Design*, NetScope*, bool need_const) const;
 
       bool calculate_up_do_width_(Design*, NetScope*, unsigned long&wid) const;
+	// Report an indexed part select that has a variable base and
+	// selects sub-arrays of a packed array.
+      void report_variable_slice_base_(Design*, const NetNet*net) const;
 
 	// Evaluate the prefix indices. All but the final index in a
 	// chain of indices must be a single value and must evaluate

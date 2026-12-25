@@ -4958,6 +4958,10 @@ class NetESelect  : public NetExpr {
       const NetExpr*select() const;
       ivl_select_type_t select_type() const;
 
+	// Take the select from another expression of the same type. The
+	// old sub-expression is deleted.
+      void replace_sub_expr(NetExpr*exp);
+
 	// The type of a bit/part select is the base type of the
 	// sub-expression. The type of an array/member select is
 	// the base type of the element/member.

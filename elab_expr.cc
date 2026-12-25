@@ -3562,6 +3562,8 @@ NetExpr* PECallFunction::elaborate_sfunc_(Design*des, NetScope*scope,
 	    }
 	    const PExpr *expr = parms_[0].parm;
 	    NetExpr*sub = expr->elaborate_expr(des, scope, expr_width_, flags);
+	    if (!sub)
+		  return nullptr;
 
 	    return cast_to_width_(sub, expr_wid);
       }
@@ -4758,18 +4760,27 @@ NetExpr* PEIdent::elaborate_expr_class_field_(Design*des, NetScope*scope,
 	    }
 
 	    NetNet*standin = class_type->make_property_standin(pidx);
-	    if (!check_property_select_(des, scope, standin, comp.index)) {
-		  netclass_t::free_property_standin(standin);
-		  return nullptr;
-	    }
 	    NetExpr*tmp = elaborate_expr_net(des, scope, standin, standin->scope(),
 					     expr_wid, flags);
 	    NetExpr*res = tmp;
-	    if (const NetESelect*sel = dynamic_cast<const NetESelect*>(tmp)) {
+	    NetESelect*sel = dynamic_cast<NetESelect*>(tmp);
+	    const NetEConst*idx_c = sel ? dynamic_cast<const NetEConst*>(sel->select())
+					: nullptr;
+	    if (idx_c && idx_c->value().is_defined()
+		&& idx_c->value().as_long() != (int32_t)idx_c->value().as_long()) {
+		    // The index is outside any vector or string, and too
+		    // large for the code generator. A character that is
+		    // outside a string reads as 0.
+		  if (tmp_type->base_type() == IVL_VT_STRING)
+			res = new NetEConst(verinum((uint64_t)0, sel->expr_width()));
+		  else
+			res = new NetEConst(verinum(verinum::Vx, sel->expr_width()));
+	    } else if (sel) {
+		    // Keep the index, because the list of virtual interface
+		    // loads of a wait condition can refer to parts of it.
 		  NetEProperty*prop = new NetEProperty(sr.net, pidx, nullptr);
 		  prop->set_line(*this);
-		  res = new NetESelect(prop, sel->select()->dup_expr(),
-				       sel->expr_width(), sel->select_type());
+		  sel->replace_sub_expr(prop);
 	    } else if (dynamic_cast<const NetESignal*>(tmp)) {
 		    // The select covers the whole vector.
 		  res = new NetEProperty(sr.net, pidx, nullptr);
@@ -8061,8 +8072,15 @@ bool PEIdent::calculate_up_do_width_(Design*des, NetScope*scope,
       NetExpr*wid_ex = elab_and_eval(des, scope, index_tail.lsb, -1, true);
       const NetEConst*wid_c = dynamic_cast<NetEConst*>(wid_ex);
 
-      wid = wid_c ? wid_c->value().as_ulong() : 0;
-      if (wid == 0) {
+      wid = wid_c && !wid_c->value().is_negative() ? wid_c->value().as_ulong() : 0;
+      if (wid > INT_MAX) {
+	    cerr << index_tail.lsb->get_fileline() << ": error: "
+		 << "Indexed part select width " << wid << " is too large."
+		 << endl;
+	    des->errors += 1;
+	    flag = false;
+	    wid = 1;
+      } else if (wid == 0) {
 	    cerr << index_tail.lsb->get_fileline() << ": error: "
 		  "Indexed part select width must be an integral constants greater than zero."
 		 << endl;
@@ -8076,6 +8094,14 @@ bool PEIdent::calculate_up_do_width_(Design*des, NetScope*scope,
       delete wid_ex;
 
       return flag;
+}
+
+void PEIdent::report_variable_slice_base_(Design*des, const NetNet*net) const
+{
+      cerr << get_fileline() << ": sorry: An indexed part select of sub-arrays"
+	   << " of the packed array " << net->name()
+	   << " is only supported with a constant base." << endl;
+      des->errors += 1;
 }
 
 /*
@@ -11080,7 +11106,11 @@ NetExpr* PEIdent::elaborate_expr_net_idx_up_do_(Design*des, NetScope*scope,
       }
 
 
-      ivl_assert(*this, prefix_indices.size()+1 == net->sig()->packed_dims().size());
+      if (prefix_indices.size()+1 < net->sig()->packed_dims().size()) {
+	    report_variable_slice_base_(des, net->sig());
+	    delete base;
+	    return nullptr;
+      }
 
 	// Convert the non-constant part select index expression into
 	// an expression that returns a canonical base.

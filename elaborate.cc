@@ -3428,14 +3428,14 @@ static bool is_darray_element_(const NetAssign_*lv)
       return lv->word() && !lv->nest() && lv->sig()->darray_type();
 }
 
+static bool has_class_property_(const NetAssign_*lval);
+
 /*
  * Elaborate non-blocking assignments. The statement is of the general
  * form:
  *
  *    <lval> <= #<delay> <rval> ;
  */
-static bool has_class_property_(const NetAssign_*lval);
-
 NetProc* PAssignNB::elaborate(Design*des, NetScope*scope) const
 {
       ivl_assert(*this, scope);

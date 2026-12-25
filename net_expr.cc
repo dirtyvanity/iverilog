@@ -445,6 +445,11 @@ const NetExpr*NetESelect::sub_expr() const
       return expr_.get();
 }
 
+void NetESelect::replace_sub_expr(NetExpr*exp)
+{
+      expr_.reset(exp);
+}
+
 const NetExpr*NetESelect::select() const
 {
       return base_.get();
