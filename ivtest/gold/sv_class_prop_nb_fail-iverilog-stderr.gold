@@ -1,0 +1,11 @@
+ivltests/sv_class_prop_nb_fail.v:19: sorry: Non-blocking assignment to a class property that is not static is not supported.
+ivltests/sv_class_prop_nb_fail.v:20: sorry: Non-blocking assignment to a class property that is not static is not supported.
+ivltests/sv_class_prop_nb_fail.v:21: sorry: Non-blocking assignment to a class property that is not static is not supported.
+ivltests/sv_class_prop_nb_fail.v:22: sorry: Non-blocking assignment to a class property that is not static is not supported.
+ivltests/sv_class_prop_nb_fail.v:23: sorry: Non-blocking assignment to a class property that is not static is not supported.
+ivltests/sv_class_prop_nb_fail.v:24: sorry: Non-blocking assignment to a class property that is not static is not supported.
+ivltests/sv_class_prop_nb_fail.v:25: sorry: Non-blocking assignment to a class property that is not static is not supported.
+ivltests/sv_class_prop_nb_fail.v:26: sorry: Non-blocking assignment to a class property that is not static is not supported.
+ivltests/sv_class_prop_nb_fail.v:27: sorry: Non-blocking assignment to a class property that is not static is not supported.
+ivltests/sv_class_prop_nb_fail.v:28: sorry: Non-blocking assignment to a class property that is not static is not supported.
+10 error(s) during elaboration.

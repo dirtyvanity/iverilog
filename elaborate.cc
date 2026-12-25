@@ -3434,6 +3434,8 @@ static bool is_darray_element_(const NetAssign_*lv)
  *
  *    <lval> <= #<delay> <rval> ;
  */
+static bool has_class_property_(const NetAssign_*lval);
+
 NetProc* PAssignNB::elaborate(Design*des, NetScope*scope) const
 {
       ivl_assert(*this, scope);
@@ -3482,17 +3484,6 @@ NetProc* PAssignNB::elaborate(Design*des, NetScope*scope) const
 	    return 0;
       }
 
-	// The run time cannot schedule a write to part of a property.
-      for (const NetAssign_*cur = lv ; cur ; cur = cur->more) {
-	    if (cur->get_property_idx() < 0 || !cur->get_base())
-		  continue;
-	    cerr << get_fileline() << ": sorry: Non-blocking assignment to "
-		    "a bit or part select of a class property is not "
-		    "supported." << endl;
-	    des->errors += 1;
-	    return 0;
-      }
-
       if (scope->program_block() && lval_not_program_variable(lv)) {
 	    cerr << get_fileline() << ": warning: Program non-blocking "
 	            "assignments are not currently scheduled in the "
@@ -3511,6 +3502,16 @@ NetProc* PAssignNB::elaborate(Design*des, NetScope*scope) const
 		    "is not supported." << endl;
 	    des->errors += 1;
 	    delete lv;
+	    return 0;
+      }
+
+	// The run time cannot schedule a write to any other property of a
+	// class object either, or to a part of it.
+      if (has_class_property_(lv)) {
+	    cerr << get_fileline() << ": sorry: Non-blocking assignment to "
+		    "a class property that is not static is not supported."
+		 << endl;
+	    des->errors += 1;
 	    return 0;
       }
 
