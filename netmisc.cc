@@ -911,6 +911,27 @@ bool is_whole_unpacked_array_expr(const NetExpr*expr)
       return dynamic_cast<const netdarray_t*>(ntype) != 0;
 }
 
+bool check_select_index(Design*des, const LineInfo&li, const NetExpr*index)
+{
+      if (is_whole_unpacked_array_expr(index)) {
+	    cerr << li.get_fileline() << ": error: An array index cannot be "
+		    "an unpacked array." << endl;
+	    cerr << li.get_fileline() << ":      : use an element of the array "
+		    "as the index." << endl;
+	    des->errors += 1;
+	    return false;
+      }
+
+      if (dynamic_cast<const NetEEvent*>(index)) {
+	    cerr << li.get_fileline() << ": error: An index cannot be a "
+		    "named event." << endl;
+	    des->errors += 1;
+	    return false;
+      }
+
+      return true;
+}
+
 /*
  * A condition needs a scalar value. A whole unpacked array has none, so
  * report it here instead of letting the target read it as a vector.
@@ -1750,7 +1771,9 @@ bool evaluate_index_prefix(Design*des, NetScope*scope,
       for (size_t idx = 0 ; (idx+1) < indices.size() ; idx += 1, ++icur) {
 	    assert(icur != indices.end());
 	    if (icur->sel != index_component_t::SEL_BIT) {
-		  cerr << icur->msb->get_fileline() << ": error: "
+		    // The $ and [] indices have no expression.
+		  cerr << (icur->msb? icur->msb->get_fileline() : icur->get_fileline())
+		       << ": error: "
 		          "All but the final index in a chain of indices must "
 		          "be a single value, not a range." << endl;
 		  des->errors += 1;

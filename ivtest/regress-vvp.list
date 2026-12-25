@@ -266,6 +266,7 @@ constfunc_resize_signedness	vvp_tests/constfunc_resize_signedness.json
 constfunc_signal_context_sign	vvp_tests/constfunc_signal_context_sign.json
 constfunc_signal_default_sign	vvp_tests/constfunc_signal_default_sign.json
 constfunc_string_oob		vvp_tests/constfunc_string_oob.json
+constfunc_uneval_fail		vvp_tests/constfunc_uneval_fail.json
 constfunc4_ams			vvp_tests/constfunc4_ams.json
 constfunc6_ams			vvp_tests/constfunc6_ams.json
 constfunc16			vvp_tests/constfunc16.json
@@ -1170,7 +1171,9 @@ sv_class_prop_queue_pattern		vvp_tests/sv_class_prop_queue_pattern.json
 sv_class_prop_scalar_elem		vvp_tests/sv_class_prop_scalar_elem.json
 sv_class_prop_select1		vvp_tests/sv_class_prop_select1.json
 sv_class_prop_select2		vvp_tests/sv_class_prop_select2.json
+sv_class_prop_select3		vvp_tests/sv_class_prop_select3.json
 sv_class_prop_select_fail	vvp_tests/sv_class_prop_select_fail.json
+sv_class_prop_select_func_fail	vvp_tests/sv_class_prop_select_func_fail.json
 sv_class_prop_task_dup_fail	vvp_tests/sv_class_prop_task_dup_fail.json
 sv_class_prop_type_dup_fail	vvp_tests/sv_class_prop_type_dup_fail.json
 sv_class_prop_type_name		vvp_tests/sv_class_prop_type_name.json

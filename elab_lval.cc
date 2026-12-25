@@ -618,6 +618,11 @@ bool PEIdent::elaborate_lval_net_bit_(Design*des,
            return false;
       }
 
+      if (!check_select_index(des, *this, mux)) {
+	    delete mux;
+	    return false;
+      }
+
       if (const NetEConst*index_con = dynamic_cast<NetEConst*> (mux)) {
 	      // The index has a constant defined value.
 	    if (index_con->value().is_defined()) {
@@ -1010,6 +1015,11 @@ bool PEIdent::elaborate_lval_net_idx_(Design*des,
 	    cerr << " value." << endl;
 	    des->errors += 1;
 	    return 0;
+      }
+
+      if (!check_select_index(des, *this, base)) {
+	    delete base;
+	    return false;
       }
 
       ivl_select_type_t sel_type = IVL_SEL_OTHER;
@@ -1930,11 +1940,11 @@ bool PEIdent::elaborate_member_lval_select(Design*des, NetScope*scope,
 	    break;
       }
 
-      const NetExpr*base = lv->get_base();
+	// The l-value does not delete its base expression, so take it.
+      NetExpr*base = const_cast<NetExpr*>(lv->get_base());
       if (rc) {
 	    wid = lv->lwidth();
-	    if (base)
-		  offset = base->dup_expr();
+	    offset = base;
 	      // A constant offset that is outside the member can be too
 	      // large for the code generator. Write nothing instead.
 	    const NetEConst*base_c = dynamic_cast<const NetEConst*>(offset);
@@ -1946,8 +1956,8 @@ bool PEIdent::elaborate_member_lval_select(Design*des, NetScope*scope,
 		  }
 	    }
       }
-	// The l-value does not delete its base expression.
-      delete base;
+      if (!rc)
+	    delete base;
       delete lv;
       return rc;
 }

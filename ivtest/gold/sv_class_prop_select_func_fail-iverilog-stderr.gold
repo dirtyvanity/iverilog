@@ -1,0 +1,65 @@
+ivltests/sv_class_prop_select_func_fail.v:47: error: All but the final index in a chain of indices must be a constant with no unknown or high-Z bits.
+ivltests/sv_class_prop_select_func_fail.v:47:      : This index expressions violate the rule: self()
+ivltests/sv_class_prop_select_func_fail.v:21: error: A reference to a non-local net or variable (`r') is not allowed in a constant function.
+ivltests/sv_class_prop_select_func_fail.v:54: error: `row' is not a constant function.
+ivltests/sv_class_prop_select_func_fail.v:54: error: All but the final index in a chain of indices must be a constant with no unknown or high-Z bits.
+ivltests/sv_class_prop_select_func_fail.v:54:      : This index expressions violate the rule: row()
+ivltests/sv_class_prop_select_func_fail.v:55: error: `row' is not a constant function.
+ivltests/sv_class_prop_select_func_fail.v:55: error: Part select expressions must be constant integral values.
+ivltests/sv_class_prop_select_func_fail.v:55:      : The msb expression violates that rule: row()
+ivltests/sv_class_prop_select_func_fail.v:56: error: `row' is not a constant function.
+ivltests/sv_class_prop_select_func_fail.v:56: error: Indexed part select width must be an integral constants greater than zero.
+ivltests/sv_class_prop_select_func_fail.v:56:      : This width expression violates that rule: row()
+ivltests/sv_class_prop_select_func_fail.v:57: error: `row' is not a constant function.
+ivltests/sv_class_prop_select_func_fail.v:57: error: All but the final index in a chain of indices must be a constant with no unknown or high-Z bits.
+ivltests/sv_class_prop_select_func_fail.v:57:      : This index expressions violate the rule: row()
+ivltests/sv_class_prop_select_func_fail.v:58: error: `row' is not a constant function.
+ivltests/sv_class_prop_select_func_fail.v:58: error: Part select expressions must be constant integral values.
+ivltests/sv_class_prop_select_func_fail.v:58:      : The msb expression violates that rule: row()
+ivltests/sv_class_prop_select_func_fail.v:58: error: `row' is not a constant function.
+ivltests/sv_class_prop_select_func_fail.v:58: error: Part select expressions must be constant integral values.
+ivltests/sv_class_prop_select_func_fail.v:58:      : The msb expression violates that rule: row()
+ivltests/sv_class_prop_select_func_fail.v:59: error: `row' is not a constant function.
+ivltests/sv_class_prop_select_func_fail.v:59: error: All but the final index in a chain of indices must be a constant with no unknown or high-Z bits.
+ivltests/sv_class_prop_select_func_fail.v:59:      : This index expressions violate the rule: row()
+ivltests/sv_class_prop_select_func_fail.v:60: error: `row' is not a constant function.
+ivltests/sv_class_prop_select_func_fail.v:60: error: All but the final index in a chain of indices must be a constant with no unknown or high-Z bits.
+ivltests/sv_class_prop_select_func_fail.v:60:      : This index expressions violate the rule: row()
+ivltests/sv_class_prop_select_func_fail.v:26: error: Cannot assign to r in this context.
+ivltests/sv_class_prop_select_func_fail.v:62: error: All but the final index in a chain of indices must be a constant with no unknown or high-Z bits.
+ivltests/sv_class_prop_select_func_fail.v:62:      : This index expressions violate the rule: set_r()
+ivltests/sv_class_prop_select_func_fail.v:26: error: Cannot assign to r in this context.
+ivltests/sv_class_prop_select_func_fail.v:63: error: All but the final index in a chain of indices must be a constant with no unknown or high-Z bits.
+ivltests/sv_class_prop_select_func_fail.v:63:      : This index expressions violate the rule: set_r()
+ivltests/sv_class_prop_select_func_fail.v:31: error: Cannot assign to r in this context.
+ivltests/sv_class_prop_select_func_fail.v:64: error: Indexed part select width must be an integral constants greater than zero.
+ivltests/sv_class_prop_select_func_fail.v:64:      : This width expression violates that rule: set_part()
+ivltests/sv_class_prop_select_func_fail.v:36: error: Cannot assign to arr in this context.
+ivltests/sv_class_prop_select_func_fail.v:65: error: Part select expressions must be constant integral values.
+ivltests/sv_class_prop_select_func_fail.v:65:      : The msb expression violates that rule: set_word()
+ivltests/sv_class_prop_select_func_fail.v:26: error: Cannot assign to r in this context.
+ivltests/sv_class_prop_select_func_fail.v:66: error: Part select expressions must be constant integral values.
+ivltests/sv_class_prop_select_func_fail.v:66:      : The msb expression violates that rule: set_r()
+ivltests/sv_class_prop_select_func_fail.v:26: error: Cannot assign to r in this context.
+ivltests/sv_class_prop_select_func_fail.v:67: error: All but the final index in a chain of indices must be a constant with no unknown or high-Z bits.
+ivltests/sv_class_prop_select_func_fail.v:67:      : This index expressions violate the rule: set_r()
+ivltests/sv_class_prop_select_func_fail.v:42: error: $urandom is not a built-in function, so cannot be used in a constant function.
+ivltests/sv_class_prop_select_func_fail.v:69: error: `rnd' is not a constant function.
+ivltests/sv_class_prop_select_func_fail.v:69: error: All but the final index in a chain of indices must be a constant with no unknown or high-Z bits.
+ivltests/sv_class_prop_select_func_fail.v:69:      : This index expressions violate the rule: rnd()
+ivltests/sv_class_prop_select_func_fail.v:70: error: `rnd' is not a constant function.
+ivltests/sv_class_prop_select_func_fail.v:70: error: All but the final index in a chain of indices must be a constant with no unknown or high-Z bits.
+ivltests/sv_class_prop_select_func_fail.v:70:      : This index expressions violate the rule: rnd()
+ivltests/sv_class_prop_select_func_fail.v:72: error: All but the final index in a chain of indices must be a single value, not a range.
+ivltests/sv_class_prop_select_func_fail.v:73: error: All but the final index in a chain of indices must be a single value, not a range.
+ivltests/sv_class_prop_select_func_fail.v:74: error: An array index cannot be an unpacked array.
+ivltests/sv_class_prop_select_func_fail.v:74:      : use an element of the array as the index.
+ivltests/sv_class_prop_select_func_fail.v:75: error: An array index cannot be an unpacked array.
+ivltests/sv_class_prop_select_func_fail.v:75:      : use an element of the array as the index.
+ivltests/sv_class_prop_select_func_fail.v:76: error: An array index cannot be an unpacked array.
+ivltests/sv_class_prop_select_func_fail.v:76:      : use an element of the array as the index.
+ivltests/sv_class_prop_select_func_fail.v:77: error: An array index cannot be an unpacked array.
+ivltests/sv_class_prop_select_func_fail.v:77:      : use an element of the array as the index.
+ivltests/sv_class_prop_select_func_fail.v:78: error: An index cannot be a named event.
+ivltests/sv_class_prop_select_func_fail.v:79: error: An index cannot be a named event.
+37 error(s) during elaboration.

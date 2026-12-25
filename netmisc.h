@@ -232,6 +232,13 @@ extern NetExpr*cast_to_real(NetExpr*expr);
  */
 extern NetExpr*condition_reduce(NetExpr*expr);
 extern bool is_whole_unpacked_array_expr(const NetExpr*expr);
+
+/*
+ * An unpacked array and a named event cannot be the index of a bit
+ * select or the base of a part select. Return false, with an error
+ * message, if the index is one of these.
+ */
+extern bool check_select_index(Design*des, const LineInfo&li, const NetExpr*index);
 extern NetExpr*condition_reduce(Design*des, NetExpr*expr);
 
 /*

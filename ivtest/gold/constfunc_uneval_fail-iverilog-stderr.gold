@@ -1,0 +1,22 @@
+ivltests/constfunc_uneval_fail.v:12: error: Cannot assign to r in this context.
+ivltests/constfunc_uneval_fail.v:81: error: Unable to evaluate parameter P1 value: test.write_var()
+ivltests/constfunc_uneval_fail.v:70: sorry: I don't know how to evaluate $countbits with 3 arguments in a constant function.
+ivltests/constfunc_uneval_fail.v:90: error: Unable to evaluate parameter P10 value: test.three_arguments()
+ivltests/constfunc_uneval_fail.v:91: sorry: Cannot disable test.other_task while evaluating the constant function test.disable_other.
+ivltests/constfunc_uneval_fail.v:91: error: Unable to evaluate parameter P11 value: test.disable_other()
+ivltests/constfunc_uneval_fail.v:17: error: Cannot assign to arr in this context.
+ivltests/constfunc_uneval_fail.v:82: error: Unable to evaluate parameter P2 value: test.write_word()
+ivltests/constfunc_uneval_fail.v:22: error: Cannot evaluate v in this context.
+ivltests/constfunc_uneval_fail.v:83: error: Unable to evaluate parameter P3 value: test.select_of_var()
+ivltests/constfunc_uneval_fail.v:28: error: Cannot evaluate v in this context.
+ivltests/constfunc_uneval_fail.v:84: error: Unable to evaluate parameter P4 value: test.select_by_var()
+ivltests/constfunc_uneval_fail.v:33: error: Cannot evaluate v in this context.
+ivltests/constfunc_uneval_fail.v:85: error: Unable to evaluate parameter P5 value: test.choose()
+ivltests/constfunc_uneval_fail.v:41: error: Cannot evaluate v in this context.
+ivltests/constfunc_uneval_fail.v:86: error: Unable to evaluate parameter P6 value: test.argument()
+ivltests/constfunc_uneval_fail.v:48: sorry: Assignment to the whole array b is not supported inside a constant function.
+ivltests/constfunc_uneval_fail.v:87: error: Unable to evaluate parameter P7 value: test.copy_array()
+ivltests/constfunc_uneval_fail.v:88: error: Unable to evaluate parameter P8 value: test.compare_string()
+ivltests/constfunc_uneval_fail.v:89: sorry: I don't know how to use a value of this type in a constant function.
+ivltests/constfunc_uneval_fail.v:89: error: Unable to evaluate parameter P9 value: test.case_string()
+11 error(s) during elaboration.

@@ -7677,7 +7677,11 @@ void PFunction::elaborate(Design*des, NetScope*scope) const
 	    elaborate_var_inits_(des, scope);
       }
 
-      def->set_proc(st);
+	// A function that turns out not to be constant is elaborated again, to
+	// report why, when it is first called in a constant context. It keeps
+	// the definition it already has.
+      if (def->proc() == 0)
+	    def->set_proc(st);
 }
 
 NetProc* PRelease::elaborate(Design*des, NetScope*scope) const

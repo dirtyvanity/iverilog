@@ -55,6 +55,45 @@ static NetExpr* fix_assign_value(const NetNet*lhs, NetExpr*rhs)
       return rhs;
 }
 
+/*
+ * The evaluated operand is not a constant of the kind the calling code
+ * can use. Say so. The caller gives up on the evaluation.
+ */
+static void bad_operand(const LineInfo&loc)
+{
+      cerr << loc.get_fileline() << ": sorry: I don't know how to use a value "
+	      "of this type in a constant function." << endl;
+}
+
+/*
+ * Get an evaluated operand as a constant of type TYPE. If it is something
+ * else, report that, delete it and return nil.
+ */
+template <class TYPE> static const TYPE* use_operand(const LineInfo&loc, NetExpr*expr)
+{
+      const TYPE*res = dynamic_cast<const TYPE*>(expr);
+      if (res == 0) {
+	    bad_operand(loc);
+	    delete expr;
+      }
+      return res;
+}
+
+/*
+ * The value a variable has before anything is assigned to it.
+ */
+static NetExpr* initial_value(const NetNet*sig)
+{
+      switch (sig->data_type()) {
+	  case IVL_VT_REAL:
+	    return new NetECReal(verireal(0.0));
+	  case IVL_VT_BOOL:
+	    return make_const_0(sig->vector_width());
+	  default:
+	    return make_const_x(sig->vector_width());
+      }
+}
+
 NetExpr* NetFuncDef::evaluate_function(const LineInfo&loc, const std::vector<NetExpr*>&args) const
 {
 	// Make the context map.
@@ -136,7 +175,12 @@ NetExpr* NetFuncDef::evaluate_function(const LineInfo&loc, const std::vector<Net
 		       << "disable of " << scope_path(disable)
 		       << " trapped in function " << scope_path(scope())
 		       << "." << endl;
-	    ivl_assert(loc, disable==scope());
+	    if (disable != scope()) {
+		  cerr << loc.get_fileline() << ": sorry: Cannot disable "
+		       << scope_path(disable) << " while evaluating the constant "
+			  "function " << scope_path(scope()) << "." << endl;
+		  flag = false;
+	    }
 	    disable = 0;
       }
 
@@ -221,7 +265,7 @@ void NetAssign::eval_func_lval_op_real_(const LineInfo&loc,
       lv = eval_binary(loc, op_, lv, rv);
 }
 
-void NetAssign::eval_func_lval_op_(const LineInfo&loc,
+bool NetAssign::eval_func_lval_op_(const LineInfo&loc,
 				   verinum&lv, const NetExpr*rval) const
 {
       unsigned lv_width = lv.len();
@@ -232,10 +276,13 @@ void NetAssign::eval_func_lval_op_(const LineInfo&loc,
 	    eval_func_lval_op_real_(loc, value, real->value());
 	    lv = cast_to_width(verinum(value.as_double(), true), lv_width);
 	    lv.has_sign(lv_sign);
-	    return;
+	    return true;
       }
       const auto*rval_const = dynamic_cast<const NetEConst*>(rval);
-      ivl_assert(loc, rval_const);
+      if (rval_const == 0) {
+	    bad_operand(loc);
+	    return false;
+      }
       const verinum&rv = rval_const->value();
       switch (op_) {
 	  case 'l':
@@ -250,6 +297,7 @@ void NetAssign::eval_func_lval_op_(const LineInfo&loc,
       }
       lv = cast_to_width(eval_binary(loc, op_, lv, rv), lv_width);
       lv.has_sign(lv_sign);
+      return true;
 }
 
 bool NetAssign::eval_func_lval_(const LineInfo&loc,
@@ -257,7 +305,12 @@ bool NetAssign::eval_func_lval_(const LineInfo&loc,
 				const NetAssign_*lval, NetExpr*rval_result) const
 {
       map<perm_string,LocalVar>::iterator ptr = context_map.find(lval->name());
-      ivl_assert(*this, ptr != context_map.end());
+      if (ptr == context_map.end()) {
+	    cerr << get_fileline() << ": error: Cannot assign to " << lval->name()
+		 << " in this context." << endl;
+	    delete rval_result;
+	    return false;
+      }
 
       LocalVar*var = & ptr->second;
       while (var->nwords == -1) {
@@ -268,14 +321,25 @@ bool NetAssign::eval_func_lval_(const LineInfo&loc,
       NetExpr*old_lval;
       int word = 0;
       if (var->nwords > 0) {
+	    if (lval->word() == 0) {
+		  cerr << get_fileline() << ": sorry: Assignment to the whole array "
+		       << lval->name() << " is not supported inside a constant "
+			  "function." << endl;
+		  delete rval_result;
+		  return false;
+	    }
+
 	    NetExpr*word_result = lval->word()->evaluate_function(loc, context_map);
 	    if (word_result == 0) {
 		  delete rval_result;
 		  return false;
 	    }
 
-	    const NetEConst*word_const = dynamic_cast<NetEConst*>(word_result);
-	    ivl_assert(loc, word_const);
+	    const NetEConst*word_const = use_operand<NetEConst>(loc, word_result);
+	    if (word_const == 0) {
+		  delete rval_result;
+		  return false;
+	    }
 
 	    if (!word_const->value().is_defined())
 		  return true;
@@ -298,8 +362,11 @@ bool NetAssign::eval_func_lval_(const LineInfo&loc,
 		  return false;
 	    }
 
-	    const NetEConst*base_const = dynamic_cast<NetEConst*>(base_result);
-	    ivl_assert(loc, base_const);
+	    const NetEConst*base_const = use_operand<NetEConst>(loc, base_result);
+	    if (base_const == 0) {
+		  delete rval_result;
+		  return false;
+	    }
 
 	    long base;
 	      // If the base does not fit in a long, assume it is out of bounds.
@@ -310,10 +377,15 @@ bool NetAssign::eval_func_lval_(const LineInfo&loc,
 	    }
 
 	    if (old_lval == 0)
-		  old_lval = make_const_x(lval->sig()->vector_width());
+		  old_lval = initial_value(lval->sig());
 
 	    const NetEConst*lval_const = dynamic_cast<NetEConst*>(old_lval);
-	    ivl_assert(loc, lval_const);
+	    if (lval_const == 0) {
+		  bad_operand(loc);
+		  delete base_result;
+		  delete rval_result;
+		  return false;
+	    }
 	    verinum lval_v = lval_const->value();
 	    verinum lpart(verinum::Vx, lval->lwidth());
 	    if (op_) {
@@ -322,11 +394,18 @@ bool NetAssign::eval_func_lval_(const LineInfo&loc,
 			if (ldx >= 0 && (unsigned long)ldx < lval_v.len())
 			      lpart.set(idx, lval_v[ldx]);
 		  }
-		  eval_func_lval_op_(loc, lpart, rval_result);
+		  if (! eval_func_lval_op_(loc, lpart, rval_result)) {
+			delete base_result;
+			delete rval_result;
+			return false;
+		  }
 		  if (lval->expr_type() == IVL_VT_BOOL) lpart.cast_to_int2();
 	    } else {
-		  const auto*rval_const = dynamic_cast<NetEConst*>(rval_result);
-		  ivl_assert(loc, rval_const);
+		  const auto*rval_const = use_operand<NetEConst>(loc, rval_result);
+		  if (rval_const == 0) {
+			delete base_result;
+			return false;
+		  }
 		  lpart = cast_to_width(rval_const->value(), lval->lwidth());
 	    }
 	    for (unsigned idx = 0 ; idx < lpart.len() ; idx += 1) {
@@ -339,18 +418,25 @@ bool NetAssign::eval_func_lval_(const LineInfo&loc,
 	    delete rval_result;
 	    rval_result = new NetEConst(lval_v);
       } else {
+	    if (op_ && old_lval == 0)
+		  old_lval = initial_value(lval->sig());
+
 	    if (op_ == 0) {
 		  rval_result = fix_assign_value(lval->sig(), rval_result);
 	    } else if (lval->expr_type() == IVL_VT_REAL) {
 		  const NetECReal*lval_const = dynamic_cast<NetECReal*>(old_lval);
-		  ivl_assert(loc, lval_const);
+		  if (lval_const == 0) {
+			bad_operand(loc);
+			delete rval_result;
+			return false;
+		  }
 		  verireal lval_r = lval_const->value();
 		  verireal rval_r;
 		  if (const auto*real = dynamic_cast<NetECReal*>(rval_result)) {
 			rval_r = real->value();
 		  } else {
-			const auto*integer = dynamic_cast<NetEConst*>(rval_result);
-			ivl_assert(loc, integer);
+			const auto*integer = use_operand<NetEConst>(loc, rval_result);
+			if (integer == 0) return false;
 			rval_r = verireal(integer->value().as_double());
 		  }
 
@@ -360,9 +446,16 @@ bool NetAssign::eval_func_lval_(const LineInfo&loc,
 		  rval_result = new NetECReal(lval_r);
 	    } else {
 		  const NetEConst*lval_const = dynamic_cast<NetEConst*>(old_lval);
-		  ivl_assert(loc, lval_const);
+		  if (lval_const == 0) {
+			bad_operand(loc);
+			delete rval_result;
+			return false;
+		  }
 		  verinum lval_v = lval_const->value();
-		  eval_func_lval_op_(loc, lval_v, rval_result);
+		  if (! eval_func_lval_op_(loc, lval_v, rval_result)) {
+			delete rval_result;
+			return false;
+		  }
 		  if (lval->expr_type() == IVL_VT_BOOL) lval_v.cast_to_int2();
 
 		  delete rval_result;
@@ -413,8 +506,8 @@ bool NetAssign::evaluate_function(const LineInfo&loc,
 
 	// If we get here, the LHS must be a concatenation, so we
 	// expect the RHS to be a vector value.
-      const NetEConst*rval_const = dynamic_cast<NetEConst*>(rval_result);
-      ivl_assert(*this, rval_const);
+      const NetEConst*rval_const = use_operand<NetEConst>(*this, rval_result);
+      if (rval_const == 0) return false;
 
       verinum rval_full = rval_const->value();
       delete rval_result;
@@ -512,8 +605,8 @@ bool NetCase::evaluate_function_vect_(const LineInfo&loc,
       if (case_expr == 0)
 	    return false;
 
-      const NetEConst*case_const = dynamic_cast<NetEConst*> (case_expr);
-      ivl_assert(loc, case_const);
+      const NetEConst*case_const = use_operand<NetEConst>(loc, case_expr);
+      if (case_const == 0) return false;
 
       verinum case_val = case_const->value();
       delete case_expr;
@@ -532,13 +625,17 @@ bool NetCase::evaluate_function_vect_(const LineInfo&loc,
             if (item_expr == 0)
                   return false;
 
-            const NetEConst*item_const = dynamic_cast<NetEConst*> (item_expr);
-            ivl_assert(loc, item_const);
+            const NetEConst*item_const = use_operand<NetEConst>(loc, item_expr);
+            if (item_const == 0) return false;
 
             verinum item_val = item_const->value();
             delete item_expr;
 
-            ivl_assert(loc, item_val.len() == case_val.len());
+		// Strings do not have a common width.
+            if (item_val.len() != case_val.len()) {
+                  bad_operand(loc);
+                  return false;
+            }
 
             bool match = true;
             for (unsigned idx = 0 ; idx < item_val.len() ; idx += 1) {
@@ -575,8 +672,8 @@ bool NetCase::evaluate_function_real_(const LineInfo&loc,
       if (case_expr == 0)
 	    return false;
 
-      const NetECReal*case_const = dynamic_cast<NetECReal*> (case_expr);
-      ivl_assert(loc, case_const);
+      const NetECReal*case_const = use_operand<NetECReal>(loc, case_expr);
+      if (case_const == 0) return false;
 
       double case_val = case_const->value().as_double();
       delete case_expr;
@@ -595,8 +692,8 @@ bool NetCase::evaluate_function_real_(const LineInfo&loc,
             if (item_expr == 0)
                   return false;
 
-            const NetECReal*item_const = dynamic_cast<NetECReal*> (item_expr);
-            ivl_assert(loc, item_const);
+            const NetECReal*item_const = use_operand<NetECReal>(loc, item_expr);
+            if (item_const == 0) return false;
 
             double item_val = item_const->value().as_double();
             delete item_expr;
@@ -634,8 +731,8 @@ bool NetCondit::evaluate_function(const LineInfo&loc,
 	    return false;
       }
 
-      const NetEConst*cond_const = dynamic_cast<NetEConst*> (cond);
-      ivl_assert(loc, cond_const);
+      const NetEConst*cond_const = use_operand<NetEConst>(loc, cond);
+      if (cond_const == 0) return false;
 
       long val = cond_const->value().as_long();
       delete cond;
@@ -725,8 +822,8 @@ bool NetDoWhile::evaluate_function(const LineInfo&loc,
 		  break;
 	    }
 
-	    const NetEConst*cond_const = dynamic_cast<NetEConst*> (cond);
-	    ivl_assert(loc, cond_const);
+	    const NetEConst*cond_const = use_operand<NetEConst>(loc, cond);
+	    if (cond_const == 0) return false;
 
 	    long val = cond_const->value().as_long();
 	    delete cond;
@@ -801,8 +898,8 @@ bool NetForLoop::evaluate_function(const LineInfo&loc,
 			break;
 		  }
 
-		  const NetEConst*cond_const = dynamic_cast<NetEConst*> (cond);
-		  ivl_assert(loc, cond_const);
+		  const NetEConst*cond_const = use_operand<NetEConst>(loc, cond);
+		  if (cond_const == 0) return false;
 
 		  long val = cond_const->value().as_long();
 		  delete cond;
@@ -849,8 +946,8 @@ bool NetRepeat::evaluate_function(const LineInfo&loc,
       NetExpr*count_expr = expr_->evaluate_function(loc, context_map);
       if (count_expr == 0) return false;
 
-      const NetEConst*count_const = dynamic_cast<NetEConst*> (count_expr);
-      ivl_assert(loc, count_const);
+      const NetEConst*count_const = use_operand<NetEConst>(loc, count_expr);
+      if (count_const == 0) return false;
 
       long count = count_const->value().as_long();
       delete count_expr;
@@ -906,8 +1003,8 @@ bool NetWhile::evaluate_function(const LineInfo&loc,
 		  break;
 	    }
 
-	    const NetEConst*cond_const = dynamic_cast<NetEConst*> (cond);
-	    ivl_assert(loc, cond_const);
+	    const NetEConst*cond_const = use_operand<NetEConst>(loc, cond);
+	    if (cond_const == 0) return false;
 
 	    long val = cond_const->value().as_long();
 	    delete cond;
@@ -1003,10 +1100,10 @@ NetExpr* NetESelect::evaluate_function(const LineInfo&loc,
 				map<perm_string,LocalVar>&context_map) const
 {
       NetExpr*sub_exp = expr_->evaluate_function(loc, context_map);
-      ivl_assert(loc, sub_exp);
+      if (sub_exp == 0) return 0;
 
-      const NetEConst*sub_const = dynamic_cast<NetEConst*> (sub_exp);
-      ivl_assert(loc, sub_exp);
+      const NetEConst*sub_const = use_operand<NetEConst>(loc, sub_exp);
+      if (sub_const == 0) return 0;
 
       verinum sub = sub_const->value();
 	// A select from a string is a character select: index 0 is the
@@ -1020,10 +1117,10 @@ NetExpr* NetESelect::evaluate_function(const LineInfo&loc,
       long base = 0;
       if (base_) {
 	    NetExpr*base_val = base_->evaluate_function(loc, context_map);
-	    ivl_assert(loc, base_val);
+	    if (base_val == 0) return 0;
 
-	    const NetEConst*base_const = dynamic_cast<NetEConst*>(base_val);
-	    ivl_assert(loc, base_const);
+	    const NetEConst*base_const = use_operand<NetEConst>(loc, base_val);
+	    if (base_const == 0) return 0;
 
 	    bool valid = base_const->value().try_long(base);
 	    delete base_val;
@@ -1098,8 +1195,8 @@ NetExpr* NetESignal::evaluate_function(const LineInfo&loc,
 	    if (word_result == 0)
 		  return 0;
 
-	    const NetEConst*word_const = dynamic_cast<NetEConst*>(word_result);
-	    ivl_assert(loc, word_const);
+	    const NetEConst*word_const = use_operand<NetEConst>(loc, word_result);
+	    if (word_const == 0) return 0;
 
 	    int word = word_const->value().as_long();
 
@@ -1136,6 +1233,7 @@ NetExpr* NetETernary::evaluate_function(const LineInfo&loc,
 				map<perm_string,LocalVar>&context_map) const
 {
       unique_ptr<NetExpr> cval (cond_->evaluate_function(loc, context_map));
+      if (cval == 0) return 0;
 
       switch (const_logical(cval.get())) {
 
@@ -1153,7 +1251,8 @@ NetExpr* NetETernary::evaluate_function(const LineInfo&loc,
       NetExpr*tval = true_val_->evaluate_function(loc, context_map);
       NetExpr*fval = false_val_->evaluate_function(loc, context_map);
 
-      NetExpr*res = blended_arguments_(tval, fval);
+      NetExpr*res = 0;
+      if (tval && fval) res = blended_arguments_(tval, fval);
       delete tval;
       delete fval;
       return res;
@@ -1174,7 +1273,11 @@ NetExpr* NetESFunc::evaluate_function(const LineInfo&loc,
 				map<perm_string,LocalVar>&context_map) const
 {
       ID id = built_in_id_();
-      ivl_assert(*this, id != NOT_BUILT_IN);
+      if (id == NOT_BUILT_IN) {
+	    cerr << get_fileline() << ": error: " << name_
+		 << " cannot be evaluated in a constant function." << endl;
+	    return 0;
+      }
 
       NetExpr*val0 = 0;
       NetExpr*val1 = 0;
@@ -1192,7 +1295,9 @@ NetExpr* NetESFunc::evaluate_function(const LineInfo&loc,
 	    res = evaluate_two_arg_(id, val0, val1);
 	    break;
 	  default:
-	    ivl_assert(*this, 0);
+	    cerr << get_fileline() << ": sorry: I don't know how to evaluate "
+		 << name_ << " with " << parms_.size()
+		 << " arguments in a constant function." << endl;
 	    break;
       }
       delete val0;
@@ -1207,8 +1312,16 @@ NetExpr* NetEUFunc::evaluate_function(const LineInfo&loc,
       ivl_assert(*this, def);
 
       vector<NetExpr*>args(parms_.size());
-      for (unsigned idx = 0 ;  idx < parms_.size() ;  idx += 1)
+      bool args_ok = true;
+      for (unsigned idx = 0 ;  idx < parms_.size() ;  idx += 1) {
 	    args[idx] = parms_[idx]->evaluate_function(loc, context_map);
+	    if (args[idx] == 0) args_ok = false;
+      }
+      if (! args_ok) {
+	    for (unsigned idx = 0 ;  idx < args.size() ;  idx += 1)
+		  delete args[idx];
+	    return 0;
+      }
 
       NetExpr*res = def->evaluate_function(*this, args);
       if (NetEConst*value = dynamic_cast<NetEConst*>(res)) {

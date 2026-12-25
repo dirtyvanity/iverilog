@@ -5350,8 +5350,9 @@ NetExpr* PECallFunction::elaborate_base_(Design*des, NetScope*scope, NetScope*ds
 	// If this is a constant expression, it is possible that we
 	// are being elaborated before the function definition. If
 	// that's the case, try to elaborate the function as a const
-	// function.
-      if (need_const && ! def->proc()) {
+	// function. If the function has been elaborated or is being
+	// elaborated now (it calls itself), trying again does not help.
+      if (need_const && ! def->proc() && dscope->elab_stage() < 3) {
 	    if (debug_elaborate) {
 		  cerr << get_fileline() << ": PECallFunction::elaborate_base_: "
 		       << "Try to elaborate " << scope_path(dscope)
@@ -8119,6 +8120,10 @@ NetExpr* PEIdent::calculate_up_do_base_(Design*des, NetScope*scope,
       ivl_assert(*this, index_tail.msb != 0);
 
       NetExpr*tmp = elab_and_eval(des, scope, index_tail.msb, -1, need_const);
+      if (!check_select_index(des, *this, tmp)) {
+	    delete tmp;
+	    return 0;
+      }
       return tmp;
 }
 
@@ -11177,12 +11182,7 @@ NetExpr* PEIdent::elaborate_expr_net_bit_(Design*des, NetScope*scope,
 	    return 0;
       }
 
-      if (is_whole_unpacked_array_expr(mux)) {
-	    cerr << get_fileline() << ": error: An array index cannot be "
-		    "an unpacked array." << endl;
-	    cerr << get_fileline() << ":      : use an element of the array "
-		    "as the index." << endl;
-	    des->errors += 1;
+      if (!check_select_index(des, *this, mux)) {
 	    delete mux;
 	    return 0;
       }

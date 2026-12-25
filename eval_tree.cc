@@ -606,8 +606,8 @@ NetEConst* NetEBComp::eval_eqeq_(bool ne_flag, const NetExpr*le, const NetExpr*r
 
       verinum::V res = eq_res;
 
-	// The two expressions should already be padded to the same size.
-      ivl_assert(*this, lv.len() == rv.len());
+	// Vectors are already padded to the same size, but strings are not.
+      if (lv.len() != rv.len()) return 0;
 
       for (unsigned idx = 0 ;  idx < lv.len() ;  idx += 1) {
 
@@ -662,8 +662,8 @@ NetEConst* NetEBComp::eval_eqeqeq_(bool ne_flag, const NetExpr*le, const NetExpr
 
       verinum::V res = verinum::V1;
 
-	// The two expressions should already be padded to the same size.
-      ivl_assert(*this, lv.len() == rv.len());
+	// Vectors are already padded to the same size, but strings are not.
+      if (lv.len() != rv.len()) return 0;
 
       for (unsigned idx = 0 ;  idx < lv.len() ;  idx += 1)
 	    if (lv.get(idx) != rv.get(idx)) {
