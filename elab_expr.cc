@@ -4745,24 +4745,38 @@ NetExpr* PEIdent::elaborate_expr_class_field_(Design*des, NetScope*scope,
 		  }
 	    }
       } else if (!comp.index.empty()) {
-	    /* IEEE 1800-2023 §11.5.1: bit-select on a scalar packed property,
-	     * e.g. c.vect[i] where vect is logic [7:0].  The index was
-	     * silently dropped before this fix (canon_index stayed nullptr).
-	     * Wrap the full property in a NetESelect so draw_select_vec4 can
-	     * emit the correct %parti/u or %part/u opcode. */
-	    const index_component_t&idx = comp.index.front();
-	    ivl_assert(*this, idx.sel == index_component_t::SEL_BIT);
-	    ivl_assert(*this, idx.lsb == 0);
+	      // A select of a vector or string property (IEEE 1800-2023
+	      // 11.5.1). Elaborate it as a select of a stand-in variable
+	      // of the same type, then put the property in its place.
+	    if (!tmp_type->packed() && !type_is_vectorable(tmp_type->base_type())
+		&& tmp_type->base_type() != IVL_VT_STRING) {
+		  cerr << get_fileline() << ": error: "
+		       << "Index expressions don't apply to this type of property."
+		       << endl;
+		  des->errors += 1;
+		  return nullptr;
+	    }
 
-	    NetEProperty *prop = new NetEProperty(sr.net, pidx, nullptr);
-	    prop->set_line(*this);
-
-	    NetExpr *bit = elab_and_eval(des, scope, idx.msb, -1, false);
-	    if (!bit) return nullptr;
-
-	    NetESelect *sel = new NetESelect(prop, bit, 1);
-	    sel->set_line(*this);
-	    return sel;
+	    NetNet*standin = class_type->make_property_standin(pidx);
+	    NetExpr*tmp = elaborate_expr_net(des, scope, standin, standin->scope(),
+					     expr_wid, flags);
+	    NetExpr*res = tmp;
+	    if (const NetESelect*sel = dynamic_cast<const NetESelect*>(tmp)) {
+		  NetEProperty*prop = new NetEProperty(sr.net, pidx, nullptr);
+		  prop->set_line(*this);
+		  res = new NetESelect(prop, sel->select()->dup_expr(),
+				       sel->expr_width(), sel->select_type());
+	    } else if (dynamic_cast<const NetESignal*>(tmp)) {
+		    // The select covers the whole vector.
+		  res = new NetEProperty(sr.net, pidx, nullptr);
+	    }
+	    if (res != tmp) {
+		  res->cast_signed(tmp->has_sign());
+		  res->set_line(*this);
+		  delete tmp;
+	    }
+	    netclass_t::free_property_standin(standin);
+	    return res;
       }
 
       if (debug_elaborate && canon_index) {

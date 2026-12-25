@@ -70,6 +70,39 @@ static void store_vec4_to_dynamic_array(ivl_signal_t sig, unsigned wid)
       }
 }
 
+/*
+ * Apply any packed selection of the l-value to the complete vector of
+ * vec_wid bits on the top of the stack, and save its offset for writeback.
+ */
+static void get_part_from_vec(ivl_lval_t lval, struct vec_slice_info*slice,
+			      unsigned int wid, unsigned int vec_wid)
+{
+      ivl_expr_t part_ex = ivl_lval_part_off(lval);
+      if (part_ex == NULL ||
+	  (number_is_immediate(part_ex, 32, 1) &&
+	   !number_is_unknown(part_ex))) {
+	    slice->part_off = part_ex ? get_number_immediate(part_ex) : 0;
+	    if (slice->part_off != 0 || wid != vec_wid) {
+		  fprintf(vvp_out, "    %%parti/u %u, %lu, 32;\n",
+			  wid, (unsigned long)slice->part_off);
+	    }
+      } else {
+	    const char*sign = ivl_expr_signed(part_ex) ? "/s" : "";
+	    slice->part_idx_reg = allocate_word();
+	    if (slice->x_flag == 0) slice->x_flag = allocate_flag();
+	    draw_eval_vec4(part_ex);
+	    fprintf(vvp_out, "    %%dup/vec4;\n");
+	    fprintf(vvp_out, "    %%ix/vec4%s %d;\n", sign, slice->part_idx_reg);
+	      /* Keep either unknown index from enabling the write. */
+	    if (slice->word_idx_reg) {
+		  fprintf(vvp_out, "    %%flag_or 4, %u;\n", slice->x_flag);
+	    }
+	    fprintf(vvp_out, "    %%flag_mov %u, 4;\n", slice->x_flag);
+	    fprintf(vvp_out, "    %%part/%c %u;\n",
+		    ivl_expr_signed(part_ex) ? 's' : 'u', wid);
+      }
+}
+
 static void get_vec_from_lval_slice(ivl_lval_t lval, struct vec_slice_info*slice,
 				    unsigned int wid)
 {
@@ -94,6 +127,9 @@ static void get_vec_from_lval_slice(ivl_lval_t lval, struct vec_slice_info*slice
 		  return;
 	    }
 	    fprintf(vvp_out, "    %%prop/v %d;\n", ivl_lval_property_idx(lval));
+	    if (ivl_lval_part_off(lval))
+		  get_part_from_vec(lval, slice, wid,
+				    ivl_type_packed_width(prop_type));
 	    return;
       }
 
@@ -160,31 +196,7 @@ static void get_vec_from_lval_slice(ivl_lval_t lval, struct vec_slice_info*slice
 	    }
       }
 
-	/* Apply any packed selection and save its offset for writeback. */
-      ivl_expr_t part_ex = ivl_lval_part_off(lval);
-      if (part_ex == NULL ||
-	  (number_is_immediate(part_ex, 32, 1) &&
-	   !number_is_unknown(part_ex))) {
-	    slice->part_off = part_ex ? get_number_immediate(part_ex) : 0;
-	    if (slice->part_off != 0 || wid != ivl_signal_width(sig)) {
-		  fprintf(vvp_out, "    %%parti/u %u, %lu, 32;\n",
-			  wid, (unsigned long)slice->part_off);
-	    }
-      } else {
-	    const char*sign = ivl_expr_signed(part_ex) ? "/s" : "";
-	    slice->part_idx_reg = allocate_word();
-	    if (slice->x_flag == 0) slice->x_flag = allocate_flag();
-	    draw_eval_vec4(part_ex);
-	    fprintf(vvp_out, "    %%dup/vec4;\n");
-	    fprintf(vvp_out, "    %%ix/vec4%s %d;\n", sign, slice->part_idx_reg);
-	      /* Keep either unknown index from enabling the write. */
-	    if (slice->word_idx_reg) {
-		  fprintf(vvp_out, "    %%flag_or 4, %u;\n", slice->x_flag);
-	    }
-	    fprintf(vvp_out, "    %%flag_mov %u, 4;\n", slice->x_flag);
-	    fprintf(vvp_out, "    %%part/%c %u;\n",
-		    ivl_expr_signed(part_ex) ? 's' : 'u', wid);
-      }
+      get_part_from_vec(lval, slice, wid, ivl_signal_width(sig));
 }
 
 /*
@@ -231,8 +243,25 @@ static void put_vec_to_lval_slice(ivl_lval_t lval, const struct vec_slice_info*s
 		  clr_flag(slice->x_flag);
 		  return;
 	    }
-	    fprintf(vvp_out, "    %%store/prop/v %d, %u;\n",
-		    ivl_lval_property_idx(lval), wid);
+	    if (ivl_lval_part_off(lval)) {
+		  int part_reg = slice->part_idx_reg;
+		  if (part_reg == 0) {
+			  /* A constant offset, which can be negative. */
+			part_reg = allocate_word();
+			draw_eval_expr_into_integer(ivl_lval_part_off(lval),
+						    part_reg);
+		  } else if (slice->x_flag != 4) {
+			fprintf(vvp_out, "    %%flag_mov 4, %u;\n",
+				slice->x_flag);
+		  }
+		  fprintf(vvp_out, "    %%store/prop/v/off %d, %d, %u;\n",
+			  ivl_lval_property_idx(lval), part_reg, wid);
+		  clr_word(part_reg);
+		  if (slice->x_flag) clr_flag(slice->x_flag);
+	    } else {
+		  fprintf(vvp_out, "    %%store/prop/v %d, %u;\n",
+			  ivl_lval_property_idx(lval), wid);
+	    }
 	    fprintf(vvp_out, "    %%pop/obj 1, 0;\n");
 	    return;
       }
@@ -394,6 +423,12 @@ static void store_vec4_to_lval(ivl_lval_t lval, struct vec_slice_info*slice)
 		  if (store_prop_darray_word(lval, sig_type, "vec4",
 					   ivl_lval_width(lval)))
 			return;
+		  ivl_expr_t part_ex = ivl_lval_part_off(lval);
+		  if (part_ex) {
+			slice->x_flag = 4;
+			slice->part_idx_reg = allocate_word();
+			draw_eval_expr_into_integer(part_ex, slice->part_idx_reg);
+		  }
 	    } else {
 		  ivl_signal_t sig = ivl_lval_sig(lval);
 		  ivl_expr_t word_ex = ivl_lval_idx(lval);

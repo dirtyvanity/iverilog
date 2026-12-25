@@ -496,11 +496,12 @@ class PEIdent : public PExpr {
 				NetExpr*&handle, NetNet*&member,
 				NetEvent**event =nullptr) const;
 	// Elaborate the select of a member that is written through a
-	// virtual interface: the offset (nil for the whole member) and
-	// the width of the part. Return false if there are errors.
-      bool elaborate_vif_lval_select(Design*des, NetScope*scope,
-				     NetNet*member, NetExpr*&offset,
-				     unsigned&wid) const;
+	// virtual interface, or of a class property: the offset (nil for
+	// the whole member) and the width of the part. Return false if
+	// nothing can be written.
+      bool elaborate_member_lval_select(Design*des, NetScope*scope,
+					NetNet*member, NetExpr*&offset,
+					unsigned&wid) const;
 	// While this is set, the reads of members through virtual
 	// interfaces are listed in it.
       static std::vector<NetESFunc*>*vif_loads;

@@ -2944,7 +2944,7 @@ bool PAssign_::elaborate_vif_(Design*des, NetScope*scope, bool nb, char op,
 
       NetExpr*offset = nullptr;
       unsigned wid = member->vector_width();
-      if (!ident->elaborate_vif_lval_select(des, scope, member, offset, wid)) {
+      if (!ident->elaborate_member_lval_select(des, scope, member, offset, wid)) {
 	    delete handle;
 	    return true;
       }
@@ -3479,6 +3479,17 @@ NetProc* PAssignNB::elaborate(Design*des, NetScope*scope) const
 		    "assignments." << endl;
 	    des->errors += 1;
 	    delete lv;
+	    return 0;
+      }
+
+	// The run time cannot schedule a write to part of a property.
+      for (const NetAssign_*cur = lv ; cur ; cur = cur->more) {
+	    if (cur->get_property_idx() < 0 || !cur->get_base())
+		  continue;
+	    cerr << get_fileline() << ": sorry: Non-blocking assignment to "
+		    "a bit or part select of a class property is not "
+		    "supported." << endl;
+	    des->errors += 1;
 	    return 0;
       }
 

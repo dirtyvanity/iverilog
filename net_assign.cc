@@ -141,6 +141,10 @@ ivl_variable_type_t NetAssign_::expr_type() const
       if (ntype)
 	    return ntype->base_type();
 
+	// Part of a class property. The sig_, if any, is the object.
+      if (!member_.nil())
+	    return unselected_type()->base_type();
+
       ivl_assert(*this, sig_);
       return sig_->data_type();
 }
@@ -159,6 +163,11 @@ ivl_type_t NetAssign_::component_type() const
       if (base_)
 	    return part_data_type_;
 
+      return unselected_type();
+}
+
+ivl_type_t NetAssign_::unselected_type() const
+{
       ivl_type_t ntype;
       if (nest_) {
 	    ntype = nest_->net_type();

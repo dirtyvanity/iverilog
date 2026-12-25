@@ -1303,6 +1303,7 @@ See also %load/obj.
 * %store/prop/r <pid>
 * %store/prop/str <pid>
 * %store/prop/v <pid>, <wid>
+* %store/prop/v/off <pid>, <off>, <wid>
 
 The %store/prop/r pops a real value from the real stack and stores it
 into the the property number <pid> of a cobject in the top of the
@@ -1317,7 +1318,10 @@ instead of index register zero. Use 0 for non-array properties.
 
 The %store/prop/v pops a vector from the vec4 stack and stores it into
 the property <pid> of the cobject in the top of the object stack. The
-vector is truncated to <wid> bits, and the cobject is NOT popped.
+vector is truncated to <wid> bits, and the cobject is NOT popped. The
+%store/prop/v/off form stores only the <wid> bits of the property that
+start at the bit given by index register <off>. Bits outside the property
+are not stored, and nothing is stored if flag 4 is set.
 
 * %store/prop/dar/r <pid>
 * %store/prop/dar/str <pid>

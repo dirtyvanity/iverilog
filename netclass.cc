@@ -236,6 +236,24 @@ NetScope* netclass_t::get_constructor() const
       return nullptr;
 }
 
+NetNet* netclass_t::make_property_standin(size_t idx) const
+{
+      const netclass_t*owner = get_prop_owner(idx);
+      NetScope*scope = owner->class_scope_;
+      perm_string name = perm_string::literal(get_prop_name(idx));
+      NetNet*net = new NetNet(scope, name, NetNet::REG, get_prop_type(idx));
+      scope->rem_signal(net);
+      return net;
+}
+
+void netclass_t::free_property_standin(NetNet*net)
+{
+	// An expression that was abandoned because of an error, or
+	// because its value is constant, may still refer to the net.
+      if (net->peek_eref() == 0 && net->peek_lref() == 0)
+	    delete net;
+}
+
 NetNet* netclass_t::find_static_property(perm_string name) const
 {
       NetNet *net = class_scope_->find_signal(name);

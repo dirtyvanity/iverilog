@@ -154,6 +154,13 @@ class netclass_t : public ivl_type_s {
 	// elaborate_sig pass.
       NetNet*find_static_property(perm_string name) const;
 
+	// Make a variable with the name and type of a property that is
+	// not static, to elaborate a select of the property with the
+	// code that elaborates a select of a variable. The variable is
+	// not part of the design and cannot be found by its name.
+      NetNet*make_property_standin(size_t idx) const;
+      static void free_property_standin(NetNet*net);
+
 	// Find the elaborated event (NetEvent) for a static event
 	// property. Search by name. The event is created by the
 	// elaborate_sig pass.

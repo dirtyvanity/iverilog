@@ -7131,6 +7131,38 @@ bool of_STORE_PROP_V(vthread_t thr, vvp_code_t cp)
       return store_prop<vvp_vector4_t>(thr, cp, cp->bit_idx[0]);
 }
 
+/*
+ * %store/prop/v/off <pid>, <off>, <wid>
+ *
+ * Store vector value into the part of property <pid> of the cobject in
+ * the top of the stack that starts at the bit in index register <off>.
+ * Bits outside the property are not stored. If flag 4 is set, the index
+ * is undefined and nothing is stored. Do NOT pop the object stack.
+ */
+bool of_STORE_PROP_V_OFF(vthread_t thr, vvp_code_t cp)
+{
+      size_t pid = cp->number;
+      int64_t off = thr->words[cp->bit_idx[0]].w_int;
+      vvp_vector4_t val;
+      pop_prop_val(thr, val, cp->bit_idx[1]);
+
+      if (thr->flags[4] == BIT4_1)
+	    return true;
+
+      vvp_object_t&obj = thr->peek_object();
+      vvp_cobject*cobj = obj.peek<vvp_cobject>();
+      assert(cobj);
+
+      vvp_vector4_t cur;
+      cobj->get_vec4(pid, cur);
+      if (!resize_rval_vec(val, off, cur.size()))
+	    return true;
+
+      cur.set_vec(off, val);
+      cobj->set_vec4(pid, cur);
+      return true;
+}
+
 template <class QTYPE>
 static QTYPE* get_queue_prop(vvp_cobject*cobj, size_t pid, unsigned word_wid)
 {

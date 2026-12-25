@@ -1340,6 +1340,33 @@ NetAssign_* PEIdent::elaborate_lval_net_class_member_(Design*des, NetScope*scope
 			      canon_index = elab_and_eval(des, scope, use_index.msb, -1);
 			}
 		  }
+	    } else if (!member_cur.index.empty() && member_path.empty()
+		       && ptype->packed()) {
+		    // A bit or part select of a vector property.
+		  NetNet*standin = class_type->make_property_standin(pidx);
+		  if (standin->get_scalar()) {
+			cerr << get_fileline() << ": error: can not select "
+			     << "part of scalar: " << standin->name() << endl;
+			des->errors += 1;
+			netclass_t::free_property_standin(standin);
+			return nullptr;
+		  }
+		  NetExpr*offset;
+		  unsigned wid;
+		  unsigned errors = des->errors;
+		  bool rc = elaborate_member_lval_select(des, scope, standin,
+							 offset, wid);
+		  netclass_t::free_property_standin(standin);
+		  if (!rc) {
+			if (des->errors != errors)
+			      return nullptr;
+			  // The select is always outside the vector. An
+			  // undefined offset writes nothing.
+			offset = new NetEConst(verinum(verinum::Vx));
+		  }
+		  lv->set_untyped();
+		  if (offset)
+			lv->set_part(offset, wid);
 	    } else if (!member_cur.index.empty()) {
 		  if (const netsarray_t *stype = dynamic_cast<const netsarray_t*>(ptype)) {
 			canon_index = make_canonical_index(des, scope, this,
@@ -1842,14 +1869,15 @@ NetAssign_* PENumber::elaborate_lval(Design*des, NetScope*, bool, bool, bool) co
 
 /*
  * Elaborate the select of a member of an interface that is written
- * through a virtual interface. The select is elaborated as a select of
- * the member of an instance of the interface, and the offset and width
- * of the part are returned. The offset is nil if the whole member is
- * written.
+ * through a virtual interface, or of a property of a class object. The
+ * select is elaborated as a select of the member of an instance of the
+ * interface, or of a stand-in for the property, and the offset and
+ * width of the part are returned. The offset is nil if the whole member
+ * is written.
  */
-bool PEIdent::elaborate_vif_lval_select(Design*des, NetScope*scope,
-					NetNet*member, NetExpr*&offset,
-					unsigned&wid) const
+bool PEIdent::elaborate_member_lval_select(Design*des, NetScope*scope,
+					   NetNet*member, NetExpr*&offset,
+					   unsigned&wid) const
 {
       offset = nullptr;
       wid = member->vector_width();
@@ -1872,8 +1900,8 @@ bool PEIdent::elaborate_vif_lval_select(Design*des, NetScope*scope,
 	    rc = elaborate_lval_net_bit_(des, scope, lv, false, false);
 	    break;
 	  default:
-	    cerr << get_fileline() << ": sorry: This select of a member is not"
-	         << " supported through a virtual interface (" << path_
+	    cerr << get_fileline() << ": sorry: This select of a virtual interface"
+	         << " member or class property is not supported (" << path_
 	         << ")." << endl;
 	    des->errors += 1;
 	    rc = false;
